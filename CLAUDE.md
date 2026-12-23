@@ -6,12 +6,13 @@ DataRecycle is an Android app that uses up a chosen amount of mobile data. The l
 
 ## Status
 
-No app code yet (as of 2026-12-23). The design is in `docs/superpowers/specs/2026-12-23-burn-mode-design.md` and the task list in `docs/superpowers/plans/2026-12-23-burn-mode.md`. Do not start building until the user has approved them. The plan's first task replaces this section with the real commands.
+No app code yet (as of 2026-12-23). The design is in `docs/superpowers/specs/2026-12-23-burn-mode-design.md` and the task list in `docs/superpowers/plans/2026-12-23-burn-mode.md`. The user has approved them, with building to start on 2026-12-24 at the earliest. The plan's first task replaces this section with the real commands.
 
 ## Product decisions
 
 - v1 is **Burn mode**: use up to 100 GB as fast as the user allows, from a source they host. For the user and friends, installed directly from GitHub.
 - **Give mode** comes after v1: spend data slowly on a good cause. Keep the engine's `TrafficSource` interface suitable for it.
+- The licence is PolyForm Noncommercial 1.0.0: commercial use needs the user's permission. F-Droid will not accept it, so the user must decide on a free licence before publishing there. Do not change it without asking.
 - Then publish on F-Droid as open source. iOS is not planned.
 
 ## Proposed stack
@@ -34,7 +35,8 @@ Screens call the Expo module, which calls `BurnController`. The controller saves
 - **Mobile network:** `NET_CAPABILITY_NOT_ROAMING` is expected to be rejected in `requestNetwork`, so roaming is checked in the network callback.
 - **Byte counting:** `TrafficStats` counters reset at reboot. Per-app counters cover all networks, not just mobile.
 - **F-Droid:** free licence, no proprietary libraries (Firebase, Play Services), buildable from source, and usually six months of public development.
-- **Cloudflare:** R2 downloads are free, but the terms ban "undue burden" and allow suspension. Keep the source replaceable.
+- **Cloudflare account:** it also runs the user's other services. Only touch the `datarecycle-source` Worker and the `datarecycle-filler` bucket.
+- **Cloudflare terms:** R2 downloads are free, but the terms ban "undue burden" and allow suspension. Keep the source replaceable.
 
 For Give mode:
 

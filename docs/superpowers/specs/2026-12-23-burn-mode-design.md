@@ -1,6 +1,6 @@
 # DataRecycle v1: Burn mode design
 
-Date: 2026-12-23. Status: awaiting approval.
+Date: 2026-12-23. Status: approved, with the animations, notification and licence below added at the user's request.
 
 ![Loop, the mascot](../../design/loop.png)
 
@@ -77,26 +77,51 @@ notification and the saved run.
 
 ## Look and feel
 
-Loop is a round green creature with signal bars on its head. It squashes and bounces, munches falling bits of data
-during a run, rests when waiting, and gets confetti when full. Tapping it gives a small vibration and a silly line. A
-ring around it shows progress, and totals are put in everyday terms such as hours of HD video. Animations are switched
-off when the phone asks for reduced motion.
+Loop is a round green creature with signal bars on its head. Each mood has its own animation:
+
+![Loop's five moods](../../design/loop-moods.gif)
+
+- **Hungry:** breathes, blinks and looks around for food
+- **Eating:** chews falling bits of data while its signal bars jump
+- **Resting:** eyes closed, with floating Zs
+- **Full:** hops from side to side under confetti
+- **Sad:** sighs and sheds a tear
+
+Loop gets rounder as the target gets closer. Poking it makes it squash and spring back, with a small vibration and a
+silly line. A ring around it shows progress, and totals are put in everyday terms such as hours of HD video. Animations
+are switched off when the phone asks for reduced motion.
+
+### Notification
+
+![The notification in three states](../../design/notification.gif)
+
+- During a run, Loop chews data in the notification, or snoozes when the run is waiting. The text shows the percentage,
+  the amount and the speed. The expanded view adds a progress bar.
+- When a run finishes, or fails, or stops because of low battery, a second notification says so. There is none when the
+  user stopped the run, or when Android did, since Android may restart it.
+- Loop sits on a yellow tile so it shows up in light and dark mode, and its outline is the status bar icon.
+- Android switches between a few still pictures by itself, so the animation is simpler than in the app.
 
 ## Choices that affect the future
 
 - **Give mode:** the engine runs any `TrafficSource`. A relay can be added as one that blocks while the relay runs and
   reports its bytes. The Snowflake library cannot be handed a mobile connection directly, so that work will need
   `bindProcessToNetwork`.
-- **F-Droid:** needs a free licence, no proprietary libraries, a build from source, and usually six months of public
-  development. So: MIT licence, no Expo cloud services or Firebase in the app, public repo from day one. Expo's prebuilt
-  modules will need building from source for the F-Droid recipe.
+- **Licence:** PolyForm Noncommercial 1.0.0. Anyone may use, change and share the app for noncommercial purposes;
+  commercial use needs the owner's permission. The GPL cannot do this, because it allows commercial use.
+- **F-Droid:** only accepts free software licences, which must allow commercial use, so it will not take the app under the
+  current licence. The owner can switch to one such as GPL-3.0 before submitting, but cannot take it back for versions
+  already released that way. Code from other people would need their agreement to switch.
+- **F-Droid also needs** no proprietary libraries, a build from source, and usually six months of public development. So:
+  no Expo cloud services or Firebase in the app, public repo from day one. Expo's prebuilt modules will need building from
+  source for the F-Droid recipe.
 - **App ID:** `io.github.tiank003.datarecycle`. It cannot change after release without users reinstalling.
 - **Signing:** APKs shared with friends must be signed with a private key, kept in GitHub secrets and backed up.
 
 ## Risks
 
-- Cloudflare's terms do not mention this use, but ban "undue burden" and allow suspension. Use an account with nothing
-  important on it. Any server that sends the header can replace it.
+- Cloudflare's terms do not mention this use, but ban "undue burden" and allow suspension. The user's account
+  also runs other services and they accept this risk for a small group. Any server that sends the header can replace it.
 - Android may stop a long transfer it considers stuck or unhealthy. The run is saved, and the device test checks this.
 - "Unlimited" plans may slow down after heavy use.
 

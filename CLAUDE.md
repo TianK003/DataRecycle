@@ -1,0 +1,45 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+DataRecycle is an Android app that uses up a chosen amount of mobile data. The local folder may still be called `DataWaste`, the project's first name.
+
+## Status
+
+No app code yet (as of 2026-12-23). The design is in `docs/superpowers/specs/2026-12-23-burn-mode-design.md` and the task list in `docs/superpowers/plans/2026-12-23-burn-mode.md`. Do not start building until the user has approved them. The plan's first task replaces this section with the real commands.
+
+## Product decisions
+
+- v1 is **Burn mode**: use up to 100 GB as fast as the user allows, from a source they host. For the user and friends, installed directly from GitHub.
+- **Give mode** comes after v1: spend data slowly on a good cause. Keep the engine's `TrafficSource` interface suitable for it.
+- Then publish on F-Droid as open source. iOS is not planned.
+
+## Proposed stack
+
+- Expo SDK 58 (React Native, TypeScript) for the UI
+- A local Expo module in Kotlin, `modules/burn-engine`, for the engine. Use Modules API 1.0: 2.0 is in beta and documented for SDK 59+.
+- A Cloudflare Worker with R2, in `worker/`, as the data source
+- GitHub Actions builds the APK, because this machine has no Android SDK
+
+## Proposed architecture
+
+Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen, the notification and the saved run. The UI keeps no run state of its own.
+
+`core/` inside the engine is plain Kotlin with no Android imports, so `core-tests/` can test it on a normal JVM.
+
+## Constraints
+
+- **Opt-in sources only:** the app refuses servers that do not send `X-DataRecycle-Source: 1`. This stops it being used to flood other people's sites. Do not weaken it.
+- **Android background work:** `dataSync` foreground services are limited to 6 hours a day on Android 15+, so Android 14+ uses a user-initiated data transfer job. It must be scheduled while the app is visible. Older versions use a foreground service.
+- **Mobile network:** `NET_CAPABILITY_NOT_ROAMING` is expected to be rejected in `requestNetwork`, so roaming is checked in the network callback.
+- **Byte counting:** `TrafficStats` counters reset at reboot. Per-app counters cover all networks, not just mobile.
+- **F-Droid:** free licence, no proprietary libraries (Firebase, Play Services), buildable from source, and usually six months of public development.
+- **Cloudflare:** R2 downloads are free, but the terms ban "undue burden" and allow suspension. Keep the source replaceable.
+
+For Give mode:
+
+- A volunteer relay carries very roughly 1-2 GB a day, so it cannot use up large targets quickly.
+- `com.netzarchitekten:IPtProxy` runs a Snowflake proxy. An app can include only one gomobile library, and only one `SnowflakeProxy` instance.
+- M-Lab speed tests: at most 4 automated tests a day at random times, with informed consent, because the user's IP address is published. Offering incentives is banned.
+- Google Play allows proxying only as an app's main purpose.
+- Never use charities, research archives or public speed-test servers as filler. It costs them bandwidth.

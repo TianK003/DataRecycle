@@ -1,0 +1,265 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { colors } from '../theme';
+
+export type Mood = 'hungry' | 'eating' | 'resting' | 'full' | 'sad';
+
+const LABELS: Record<Mood, string> = {
+  hungry: 'Loop looks hungry',
+  eating: 'Loop is munching data',
+  resting: 'Loop is resting',
+  full: 'Loop is full and happy',
+  sad: 'Loop feels unwell',
+};
+
+const BODY = 'M100 36 C152 36 178 72 178 114 C178 158 148 184 100 184 C52 184 22 158 22 114 C22 72 48 36 100 36 Z';
+const LINE = { stroke: colors.ink, strokeWidth: 6, strokeLinecap: 'round' as const, fill: 'none' };
+
+/** A target value and the milliseconds taken to get there. Moving to the same value is a pause. */
+type Move = readonly [value: number, ms: number];
+
+const BODY_MOVES: Record<Mood, readonly Move[]> = {
+  hungry: [[1, 1400], [0, 1400]],
+  eating: [[1, 220], [0, 220]],
+  resting: [[1, 2200], [0, 2200]],
+  full: [[1, 260], [0, 260], [-1, 260], [0, 260]],
+  sad: [[1, 2600], [0, 2600]],
+};
+const BLINK: readonly Move[] = [[0, 2700], [1, 90], [0, 120], [0, 900], [1, 90], [0, 120]];
+const GLANCE: readonly Move[] = [[0, 900], [-1, 250], [-1, 800], [1, 350], [1, 800], [0, 250]];
+const CHEW: readonly Move[] = [[1, 140], [0, 140]];
+const SIGNAL: readonly Move[] = [[1, 330], [0, 330]];
+const DRIFT: readonly Move[] = [[1, 3200]];
+
+/** An animated value that repeats `moves`, or rests at 0 when there are none. */
+function useMoves(moves: readonly Move[] | null) {
+  const [value] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    value.setValue(0);
+    if (!moves) return;
+    const steps = moves.map(([toValue, duration]) =>
+      Animated.timing(value, { toValue, duration, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+    );
+    const loop = Animated.loop(Animated.sequence(steps));
+    loop.start();
+    return () => loop.stop();
+  }, [moves, value]);
+  return value;
+}
+
+const between = (value: Animated.Value, from: number, to: number) =>
+  value.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+
+type Props = {
+  mood: Mood;
+  onPoke?: () => void;
+  size?: number;
+  /** How much of the meal is eaten, from 0 to 1. Loop gets rounder. */
+  fullness?: number;
+};
+
+/** Loop, the data-eating mascot. Artwork matches assets/source/loop.svg. */
+export function Mascot({ mood, onPoke, size = 200, fullness = 0 }: Props) {
+  const still = useReducedMotion();
+  const eating = mood === 'eating' && !still;
+  const awake = (mood === 'hungry' || mood === 'eating' || mood === 'sad') && !still;
+
+  const body = useMoves(still ? null : BODY_MOVES[mood]);
+  const blink = useMoves(awake ? BLINK : null);
+  const glance = useMoves(mood === 'hungry' && !still ? GLANCE : null);
+  const chew = useMoves(eating ? CHEW : null);
+  const signal = useMoves(eating ? SIGNAL : null);
+  const [poke] = useState(() => new Animated.Value(0));
+
+  function handlePress() {
+    onPoke?.();
+    if (still) return;
+    poke.setValue(0);
+    Animated.sequence([
+      Animated.timing(poke, { toValue: 1, duration: 90, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.spring(poke, { toValue: 0, friction: 3, tension: 140, useNativeDriver: true }),
+    ]).start();
+  }
+
+  const belly = 1 + 0.1 * Math.min(1, Math.max(0, fullness));
+  const pose =
+    mood === 'full'
+      ? [
+          {
+            translateY: body.interpolate({
+              inputRange: [-1, 0, 1],
+              outputRange: [-size * 0.07, 0, -size * 0.07],
+            }),
+          },
+          { rotate: body.interpolate({ inputRange: [-1, 1], outputRange: ['-7deg', '7deg'] }) },
+        ]
+      : [{ scaleX: between(body, 1, 1.04) }, { scaleY: between(body, 1, mood === 'resting' ? 0.97 : 0.95) }];
+
+  return (
+    <Pressable
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={LABELS[mood]}
+      accessibilityHint="Pokes Loop"
+      style={{ width: size, height: size }}
+    >
+      <Layer origin="92%" transform={[{ scaleX: belly }]}>
+        <Layer origin="92%" transform={[{ scaleX: between(poke, 1, 1.14) }, { scaleY: between(poke, 1, 0.82) }]}>
+          <Layer origin="92%" transform={pose}>
+            {/* Signal bars jump like a strong connection while Loop eats. */}
+            <Layer origin="23%" transform={[{ scaleY: between(signal, 1, 0.5) }]}>
+              <Art>
+                <Rect x="80" y="26" width="10" height="20" rx="5" fill={colors.ink} />
+                <Rect x="110" y="6" width="10" height="40" rx="5" fill={colors.ink} />
+              </Art>
+            </Layer>
+            <Layer origin="23%" transform={[{ scaleY: between(signal, eating ? 0.6 : 1, 1.15) }]}>
+              <Art>
+                <Rect x="95" y="16" width="10" height="30" rx="5" fill={colors.ink} />
+              </Art>
+            </Layer>
+            <Layer>
+              <Art>
+                <G fill={colors.mintDark}>
+                  <Ellipse cx="75" cy="184" rx="18" ry="9" />
+                  <Ellipse cx="125" cy="184" rx="18" ry="9" />
+                </G>
+                <Path d={BODY} fill={colors.mint} />
+                <Path d="M48 78 C56 60 72 51 88 49" stroke="#B9F6DA" strokeWidth="8" strokeLinecap="round" fill="none" />
+                <Circle cx="50" cy="118" r="8" fill={colors.sun} opacity="0.8" />
+                <Circle cx="150" cy="118" r="8" fill={colors.sun} opacity="0.8" />
+              </Art>
+            </Layer>
+            <Layer origin="47%" transform={[{ scaleY: between(blink, 1, 0.08) }]}>
+              <Eyes mood={mood} glance={glance} size={size} />
+            </Layer>
+            <Layer origin="61%" transform={[{ scaleY: between(chew, 1, 0.25) }]}>
+              <Art>
+                <Mouth mood={mood} />
+              </Art>
+            </Layer>
+          </Layer>
+        </Layer>
+      </Layer>
+      {mood === 'resting' && !still && <Snores size={size} />}
+      {mood === 'sad' && !still && <Tear size={size} />}
+    </Pressable>
+  );
+}
+
+/** One moving part of Loop. Parts are stacked and transformed around a height on Loop's centre line. */
+function Layer({
+  origin = '50%',
+  transform = [],
+  children,
+}: {
+  origin?: string;
+  transform?: object[];
+  children: ReactNode;
+}) {
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: ['50%', origin, 0], transform: transform as never }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+const Art = ({ children }: { children: ReactNode }) => (
+  <Svg width="100%" height="100%" viewBox="0 0 200 200">
+    {children}
+  </Svg>
+);
+
+function Eyes({ mood, glance, size }: { mood: Mood; glance: Animated.Value; size: number }) {
+  if (mood === 'full' || mood === 'resting') {
+    const y = mood === 'full' ? [98, 80] : [94, 106];
+    return (
+      <Art>
+        <Path d={`M58 ${y[0]} Q72 ${y[1]} 86 ${y[0]}`} {...LINE} />
+        <Path d={`M114 ${y[0]} Q128 ${y[1]} 142 ${y[0]}`} {...LINE} />
+      </Art>
+    );
+  }
+  // Loop looks up at falling food, and around for some when hungry.
+  const look = [{ translateX: between(glance, 0, size * 0.025) }, { translateY: mood === 'eating' ? -size * 0.025 : 0 }];
+  return (
+    <>
+      <Layer>
+        <Art>
+          <Circle cx="72" cy="94" r="17" fill="#FFFFFF" />
+          <Circle cx="128" cy="94" r="17" fill="#FFFFFF" />
+        </Art>
+      </Layer>
+      <Layer transform={look}>
+        <Art>
+          <Circle cx="75" cy="96" r="9" fill={colors.ink} />
+          <Circle cx="125" cy="96" r="9" fill={colors.ink} />
+          <Circle cx="78" cy="92" r="3" fill="#FFFFFF" />
+          <Circle cx="128" cy="92" r="3" fill="#FFFFFF" />
+        </Art>
+      </Layer>
+    </>
+  );
+}
+
+function Mouth({ mood }: { mood: Mood }) {
+  if (mood === 'hungry') return <Path d="M84 132 Q100 144 116 132" {...LINE} />;
+  if (mood === 'resting') return <Circle cx="100" cy="136" r="7" fill={colors.ink} />;
+  if (mood === 'sad') return <Path d="M82 144 Q100 126 118 144" {...LINE} />;
+  return (
+    <G>
+      <Path d="M76 120 Q100 128 124 120 Q122 156 100 156 Q78 156 76 120 Z" fill={colors.ink} />
+      <Path d="M85 145 Q100 134 115 145 Q110 156 100 156 Q90 156 85 145 Z" fill={colors.coral} />
+    </G>
+  );
+}
+
+/** Three Zs that float up one after another. */
+function Snores({ size }: { size: number }) {
+  const drift = useMoves(DRIFT);
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="snores">
+      {[0, 1, 2].map((i) => {
+        const start = i * 0.22;
+        const inputRange = [start, start + 0.12, start + 0.4, start + 0.55];
+        const opacity = drift.interpolate({ inputRange, outputRange: [0, 1, 1, 0], extrapolate: 'clamp' });
+        const rise = drift.interpolate({
+          inputRange: [start, start + 0.55],
+          outputRange: [0, -size * 0.22],
+          extrapolate: 'clamp',
+        });
+        return (
+          <Animated.View key={i} style={[StyleSheet.absoluteFill, { opacity, transform: [{ translateY: rise }] }]}>
+            <Art>
+              <Path
+                d={`M${144 + i * 16} ${50 + i * 2} h${12 + i * 3} l${-12 - i * 3} ${12 + i * 3} h${12 + i * 3}`}
+                {...LINE}
+                strokeWidth={5}
+                strokeLinejoin="round"
+              />
+            </Art>
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Tear({ size }: { size: number }) {
+  const drop = useMoves(DRIFT);
+  const opacity = drop.interpolate({ inputRange: [0, 0.15, 0.6, 0.75, 1], outputRange: [0, 1, 1, 0, 0] });
+  const translateY = drop.interpolate({ inputRange: [0, 0.75, 1], outputRange: [0, size * 0.22, size * 0.22] });
+  return (
+    <Animated.View
+      style={[StyleSheet.absoluteFill, { opacity, transform: [{ translateY }] }]}
+      pointerEvents="none"
+      testID="tear"
+    >
+      <Art>
+        <Path d="M58 112 Q48 126 58 130 Q68 126 58 112 Z" fill="#7CC7FF" />
+      </Art>
+    </Animated.View>
+  );
+}

@@ -22,11 +22,14 @@ need later.
   Statistics are kept. Closing the app, an app update or Android ending the service does not reset anything.
 - **Speed test.** Loop races a go-kart. **Skip the test** goes straight to the question. The top speed still applies, but
   a share of the connection cannot be left free without knowing its speed, and the question says so.
-- **Eating.** Data rain, varied: drizzle, downpour, big chunks and rain from the sides, with a big bite now and
-  then. Showers overlap and Loop never holds still: on the phone, pauses looked like the app was stuck.
+- **Eating.** Data rain, varied: drizzle, downpour, big chunks and rain from the sides, all at one
+  steady pace. Showers overlap, and nothing holds still or starts again when progress comes in.
 - **Confetti.** Two cannons fire from the bottom corners of the screen, twice. Poking a full Loop fires them again.
 
 With "Remove animations" on, Loop and the kart stay still and nothing flies around.
+
+Stop, Carry on and the buttons below them keep their place. During a run, Start over, Settings and Statistics are hidden
+but still take up their space, so the screen does not move when it stops.
 
 ## How it is built
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import type { NetworkKind } from '../../modules/burn-engine';
@@ -28,12 +28,8 @@ const LINE = { stroke: colors.ink, strokeWidth: 6, strokeLinecap: 'round' as con
 
 export const BODY_MOVES: Record<Mood, readonly Move[]> = {
   hungry: [[1, 1400], [0, 1400]],
-  // In step with CHEW: munch, squash and stretch for the big bite, and munch on. Never holds still, which looks stuck.
-  eating: [
-    [1, 210], [0, 210], [1, 210], [0, 210], [1, 210], [0, 210], [1, 210], [0, 210],
-    [2.2, 200], [-1, 360], [0, 320],
-    [1, 210], [0, 210], [1, 210], [0, 210],
-  ],
+  // The same rhythm as CHEW.
+  eating: [[1, 180], [0, 180]],
   resting: [[1, 2200], [0, 2200]],
   full: [[1, 260], [0, 260], [-1, 260], [0, 260]],
   sad: [[1, 2600], [0, 2600]],
@@ -41,15 +37,11 @@ export const BODY_MOVES: Record<Mood, readonly Move[]> = {
 };
 const BLINK: readonly Move[] = [[0, 2700], [1, 90], [0, 120], [0, 900], [1, 90], [0, 120]];
 const GLANCE: readonly Move[] = [[0, 900], [-1, 250], [-1, 800], [1, 350], [1, 800], [0, 250]];
-/** 0 is an open mouth, 1 a closed one, and below 0 is wide open. Six bites, a big one, then three more. */
-export const CHEW: readonly Move[] = [
-  [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
-  [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
-  [1, 200], [-0.25, 300], [1, 200], [0, 180],
-  [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
-];
-const FOLLOW_FOOD: readonly Move[] = [[0, 600], [1, 200], [1, 500], [-1, 300], [-1, 600], [0, 200]];
-const SIGNAL: readonly Move[] = [[1, 330], [0, 330]];
+// Everything that moves while Loop eats keeps one steady rhythm. Any hold or change of pace looks like the app is stuck.
+/** 0 is an open mouth, 1 a closed one. */
+export const CHEW: readonly Move[] = [[1, 180], [0, 180]];
+export const FOLLOW_FOOD: readonly Move[] = [[1, 1080], [-1, 2160], [0, 1080]];
+export const SIGNAL: readonly Move[] = [[1, 360], [0, 360]];
 const DRIFT: readonly Move[] = [[1, 3200]];
 
 const between = (value: Motion | Animated.Value, from: number, to: number) =>
@@ -65,8 +57,11 @@ type Props = {
   network?: NetworkKind;
 };
 
-/** Loop, the data-eating mascot. Artwork matches assets/source/loop.svg. */
-export function Mascot({ mood, onPoke, size = 200, fullness = 0, network = 'mobile' }: Props) {
+/**
+ * Loop, the data-eating mascot. Artwork matches assets/source/loop.svg. Skips renders that change nothing, because progress
+ * comes in twice a second.
+ */
+export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness = 0, network = 'mobile' }: Props) {
   const still = useReducedMotion();
   const eating = mood === 'eating' && !still;
   const awake = mood !== 'resting' && mood !== 'full' && !still;
@@ -173,7 +168,7 @@ export function Mascot({ mood, onPoke, size = 200, fullness = 0, network = 'mobi
       {mood === 'sad' && !still && <Tear size={size} />}
     </Pressable>
   );
-}
+});
 
 /** One moving part of Loop. Parts are stacked and transformed around a height on Loop's centre line. */
 function Layer({

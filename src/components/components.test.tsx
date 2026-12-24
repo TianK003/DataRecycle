@@ -4,7 +4,7 @@ import { Confetti, makeVolley } from './Confetti';
 import { Button, ChoiceRow } from './Controls';
 import { DataRain, makePieces, SHOWER_MS, SHOWERS } from './DataRain';
 import { KartRace } from './KartRace';
-import { BODY_MOVES, CHEW, Mascot, type Mood } from './Mascot';
+import { BODY_MOVES, CHEW, FOLLOW_FOOD, Mascot, SIGNAL, type Mood } from './Mascot';
 import { makeCurve } from '../hooks/useMoves';
 import { Ring } from './Ring';
 
@@ -71,12 +71,14 @@ it.each(SHOWERS)('spreads a shower of $count over as many places and moments', (
   }
 });
 
-it('never stands still while eating, and keeps the mouth in step with the body', () => {
-  for (const moves of [CHEW, BODY_MOVES.eating]) {
+it('keeps one steady rhythm while eating, without holding still', () => {
+  for (const moves of [CHEW, BODY_MOVES.eating, SIGNAL, FOLLOW_FOOD]) {
     // Going from a value to the same value is a pause. The last move leads back to the first.
     moves.forEach(([value], i) => expect(value).not.toBe(moves[(i + moves.length - 1) % moves.length][0]));
+    const speeds = moves.map(([value, ms], i) => Math.abs(value - (i === 0 ? 0 : moves[i - 1][0])) / ms);
+    expect(new Set(speeds).size).toBe(1);
   }
-  expect(makeCurve(CHEW, false).ms).toBe(makeCurve(BODY_MOVES.eating, false).ms);
+  expect(BODY_MOVES.eating).toEqual(CHEW);
 });
 
 it('changes the data rain after a while', async () => {

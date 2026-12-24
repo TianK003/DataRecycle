@@ -7,9 +7,9 @@ export type Move = readonly [value: number, ms: number];
 /** An animated number that can be interpolated further. */
 export type Motion = Animated.AnimatedInterpolation<number>;
 
-/** Points on a curve that starts and ends gently, as [time, distance]. */
-const GENTLE = [[0.25, 0.125], [0.5, 0.5], [0.75, 0.875], [1, 1]] as const;
-const STEADY = [[1, 1]] as const;
+/** Points on a sine curve, as [time, distance], so that swinging back and forth has no corners. */
+const GENTLE = Array.from({ length: 12 }, (_, i) => [(i + 1) / 12, (1 - Math.cos((Math.PI * (i + 1)) / 12)) / 2]);
+const STEADY = [[1, 1]];
 const REST = { ms: 0, inputRange: [0, 1], outputRange: [0, 0] };
 
 /** Turns moves that start from 0 into one curve over the whole length. */

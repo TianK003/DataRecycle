@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { KeyboardAvoidingView, PermissionsAndroid, Platform } from 'react-native';
+import { Animated, KeyboardAvoidingView, PermissionsAndroid, Platform } from 'react-native';
 import App from './App';
 import BurnEngine, { type BurnStatus } from './modules/burn-engine';
 
@@ -114,6 +114,16 @@ it('follows a run from progress to done', async () => {
   expect(screen.getByText('Completely stuffed!')).toBeTruthy();
   await press('Feed Loop again');
   expect(engine.discard).toHaveBeenCalled();
+});
+
+it('does not start any animation again when progress comes in', async () => {
+  await render(<App />);
+  await act(() => emit(RUNNING));
+  const begin = [jest.spyOn(Animated, 'timing'), jest.spyOn(Animated, 'loop'), jest.spyOn(Animated, 'sequence')];
+  await act(() => emit({ ...RUNNING, usedBytes: 25.01e9 }));
+  await act(() => emit({ ...RUNNING, usedBytes: 31e9, bytesPerSecond: 5_000_000 }));
+  expect(screen.getByText('31.0 GB of 50.0 GB')).toBeTruthy();
+  for (const spy of begin) expect(spy).not.toHaveBeenCalled();
 });
 
 it('says that a run paused by Android carries on by itself', async () => {
@@ -441,4 +451,33 @@ it('says that a share cannot be left free without a speed test', async () => {
   expect(screen.queryByRole('button', { name: 'Skip the test' })).toBeNull();
   await press('Use 50.0 GB');
   expect(screen.queryByText(/of your connection free/)).toBeNull();
+});
+
+it('keeps the place of every button when a run stops', async () => {
+  await render(<App />);
+  await act(() => emit(RUNNING));
+  const labels = ['Start over', 'Settings', 'Statistics'];
+  for (const name of labels) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByRole('button', { name, includeHiddenElements: true })).toBeTruthy();
+  }
+  const lines = () => screen.getAllByText(/./s, { includeHiddenElements: true }).length;
+  const before = lines();
+  await act(() => emit({ ...RUNNING, phase: 'stopped', bytesPerSecond: 0, reason: 'stopped_by_user' }));
+  for (const name of labels) expect(screen.getByRole('button', { name })).toBeEnabled();
+  expect(lines()).toBe(before);
+});
+
+it('does not carry on when Stop is tapped twice', async () => {
+  jest.useFakeTimers();
+  engine.stop.mockImplementation(() => emit({ ...RUNNING, phase: 'stopped', bytesPerSecond: 0, reason: 'stopped_by_user' }));
+  await render(<App />);
+  await act(() => emit(RUNNING));
+  await press('Stop');
+  await press('Carry on');
+  expect(engine.resume).not.toHaveBeenCalled();
+  await act(() => jest.advanceTimersByTime(1000));
+  await press('Carry on');
+  expect(engine.resume).toHaveBeenCalledTimes(1);
+  engine.stop.mockReset();
 });

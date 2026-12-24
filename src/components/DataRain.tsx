@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { colors } from '../theme';
@@ -6,6 +6,8 @@ import { colors } from '../theme';
 const PALETTE = [colors.sun, colors.coral, colors.ink, colors.mintDark];
 /** Distance from the top of the ring to Loop's mouth. */
 const MOUTH = 170;
+/** Three bites. The same for every shower, so the pace never changes. */
+const FALL_MS = 1080;
 export const SHOWER_MS = 5000;
 const FADE_IN_MS = 200;
 /** How long the last shower lasts into the next one. */
@@ -13,7 +15,6 @@ const OVERLAP_MS = 800;
 
 type Shower = {
   count: number;
-  fallMs: number;
   /** Smallest and largest piece. */
   sizes: readonly [number, number];
   /** Width of the area the pieces come from. */
@@ -26,10 +27,10 @@ type Shower = {
 
 /** Loop gets these in turn. Counts must not be a multiple of 7 or 11, see makePieces. */
 export const SHOWERS: readonly Shower[] = [
-  { count: 8, fallMs: 900, sizes: [12, 12], spread: 180, top: 0 }, // Drizzle
-  { count: 16, fallMs: 620, sizes: [7, 12], spread: 230, top: -10 }, // Downpour
-  { count: 3, fallMs: 1300, sizes: [26, 32], spread: 70, top: -20 }, // Big chunks
-  { count: 10, fallMs: 1000, sizes: [9, 15], spread: 360, gap: 230, top: 60 }, // From the sides
+  { count: 6, sizes: [12, 12], spread: 180, top: 0 }, // Drizzle
+  { count: 12, sizes: [7, 12], spread: 230, top: -10 }, // Downpour
+  { count: 3, sizes: [26, 32], spread: 70, top: -20 }, // Big chunks
+  { count: 6, sizes: [9, 15], spread: 360, gap: 230, top: 60 }, // From the sides
 ];
 
 type Piece = { x: number; delay: number; size: number; round: boolean; color: string; turn: number };
@@ -38,32 +39,33 @@ type Piece = { x: number; delay: number; size: number; round: boolean; color: st
 const leaveGap = (place: number, spread: number, gap: number) =>
   place * (spread - gap) + (Math.sign(place) * gap) / 2;
 
-export const makePieces = ({ count, fallMs, sizes, spread, gap = 0 }: Shower): Piece[] =>
+export const makePieces = ({ count, sizes, spread, gap = 0 }: Shower): Piece[] =>
   Array.from({ length: count }, (_, i) => ({
     // Spreads pieces evenly but out of order, so they do not fall as a neat row. 7 and 11 share no factor with the
     // counts used here, so no two pieces get the same place or the same moment.
     x: leaveGap(((i * 11) % count) / (count - 1) - 0.5, spread, gap),
-    delay: ((i * 7) % count) * (fallMs / count),
+    delay: ((i * 7) % count) * (FALL_MS / count),
     size: sizes[0] + ((i * 3) % 4) * ((sizes[1] - sizes[0]) / 3),
     round: i % 3 === 2,
     color: PALETTE[i % PALETTE.length],
     turn: i % 2 === 0 ? 360 : -360,
   }));
 
-function Drop({ piece, shower }: { piece: Piece; shower: Shower }) {
+function Drop({ piece, top }: { piece: Piece; top: number }) {
   const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const fall = Animated.timing(progress, {
       toValue: 1,
-      duration: shower.fallMs,
-      easing: Easing.in(Easing.quad),
+      duration: FALL_MS,
+      // A gentle start would make every piece hang in the air first.
+      easing: Easing.linear,
       useNativeDriver: true,
     });
     const animation = Animated.sequence([Animated.delay(piece.delay), Animated.loop(fall)]);
     animation.start();
     return () => animation.stop();
-  }, [piece, shower, progress]);
+  }, [piece.delay, progress]);
 
   const inputRange = [0, 1];
   const { size, color, round } = piece;
@@ -72,10 +74,10 @@ function Drop({ piece, shower }: { piece: Piece; shower: Shower }) {
     height: size,
     borderRadius: round ? size / 2 : size / 4,
     backgroundColor: color,
-    opacity: progress.interpolate({ inputRange: [0, 0.01, 0.95, 1], outputRange: [0, 1, 1, 0] }),
+    opacity: progress.interpolate({ inputRange: [0, 0.12, 0.95, 1], outputRange: [0, 1, 1, 0] }),
     transform: [
       { translateX: progress.interpolate({ inputRange, outputRange: [piece.x, 0] }) },
-      { translateY: progress.interpolate({ inputRange, outputRange: [shower.top, MOUTH] }) },
+      { translateY: progress.interpolate({ inputRange, outputRange: [top, MOUTH] }) },
       { rotate: progress.interpolate({ inputRange, outputRange: ['0deg', `${piece.turn}deg`] }) },
       { scale: progress.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0.5] }) },
     ],
@@ -83,8 +85,11 @@ function Drop({ piece, shower }: { piece: Piece; shower: Shower }) {
   return <Animated.View style={[styles.piece, style]} />;
 }
 
+/** Made once. New pieces on every render would start falling all over again. */
+const PIECES = SHOWERS.map(makePieces);
+
 /** One shower, which fades in, and fades out while the next one starts. */
-function ShowerLayer({ shower, leaving }: { shower: Shower; leaving: boolean }) {
+function ShowerLayer({ index, leaving }: { index: number; leaving: boolean }) {
   const [fade] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -99,15 +104,15 @@ function ShowerLayer({ shower, leaving }: { shower: Shower; leaving: boolean }) 
 
   return (
     <Animated.View style={[styles.layer, { opacity: fade }]}>
-      {makePieces(shower).map((piece, i) => (
-        <Drop key={i} piece={piece} shower={shower} />
+      {PIECES[index].map((piece, i) => (
+        <Drop key={i} piece={piece} top={SHOWERS[index].top} />
       ))}
     </Animated.View>
   );
 }
 
 /** Decoration only: bits of data raining into Loop's mouth, in showers that differ. It never stops raining. */
-export function DataRain() {
+export const DataRain = memo(function DataRain() {
   const reducedMotion = useReducedMotion();
   /** The number of the current shower, after that of the one that is leaving, if any. */
   const [turns, setTurns] = useState([0]);
@@ -124,11 +129,11 @@ export function DataRain() {
   return (
     <View style={styles.layer} pointerEvents="none" testID="rain">
       {turns.map((turn, i) => (
-        <ShowerLayer key={turn} shower={SHOWERS[turn % SHOWERS.length]} leaving={i < turns.length - 1} />
+        <ShowerLayer key={turn} index={turn % SHOWERS.length} leaving={i < turns.length - 1} />
       ))}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   layer: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },

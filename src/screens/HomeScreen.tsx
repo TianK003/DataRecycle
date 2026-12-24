@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { BurnStatus, NetworkKind } from '../../modules/burn-engine';
 import { Confetti } from '../components/Confetti';
@@ -27,6 +27,10 @@ const MOODS: Record<BurnStatus['phase'], Mood> = {
 
 const QUIPS = ['Boop!', 'That tickles!', 'Got any gigabytes?', 'I run on leftovers.', 'Mmm, packets.'];
 const QUIP_MS = 3000;
+/** Carry on takes the place of Stop, so a second tap must not start the run again. */
+const AFTER_STOP_MS = 800;
+/** Keeps a line free, so that the screen does not move when its text comes and goes. */
+const EMPTY_LINE = ' ';
 
 type Props = {
   settings: Settings;
@@ -60,10 +64,26 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
     return () => clearTimeout(timer);
   }, [pokes]);
 
-  function poke() {
+  const poke = useCallback(() => {
     void Haptics.selectionAsync();
-    setPokes(pokes + 1);
+    setPokes((count) => count + 1);
     setPokedIn(phase);
+  }, [phase]);
+
+  const stoppedAt = useRef(0);
+  function stopRun() {
+    stoppedAt.current = Date.now();
+    stop();
+  }
+  function carryOn() {
+    if (Date.now() - stoppedAt.current > AFTER_STOP_MS) void resume();
+  }
+
+  function describeRun(): string {
+    if (status.reason) return describeReason(status.reason, phase);
+    if (phase === 'done') return 'Not a crumb left.';
+    if (bytesPerSecond === 0) return 'Warming up...';
+    return `${formatSpeed(bytesPerSecond)}, about ${formatDuration((targetBytes - usedBytes) / bytesPerSecond)} left`;
   }
 
   return (
@@ -79,25 +99,20 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
         ) : (
           <View>
             <Ring progress={progress}>
-              <Mascot mood={MOODS[phase]} network={network} onPoke={poke} fullness={progress} />
+              <Mascot mood={MOODS[phase]} network={network} onPoke={poke} fullness={Math.round(progress * 50) / 50} />
             </Ring>
             {phase === 'running' && <DataRain />}
           </View>
         )}
-        {pokedIn === phase && <Text style={styles.detail}>{QUIPS[(pokes - 1) % QUIPS.length]}</Text>}
+        <Text style={styles.detail}>{pokedIn === phase ? QUIPS[(pokes - 1) % QUIPS.length] : EMPTY_LINE}</Text>
 
         {phase !== 'idle' && (
           <View style={styles.card}>
             <Text style={styles.big}>
               {formatBytes(usedBytes)} of {formatBytes(targetBytes)}
             </Text>
-            {phase === 'running' && bytesPerSecond > 0 && (
-              <Text style={styles.detail}>
-                {formatSpeed(bytesPerSecond)}, about {formatDuration((targetBytes - usedBytes) / bytesPerSecond)} left
-              </Text>
-            )}
-            {status.reason && <Text style={styles.detail}>{describeReason(status.reason, phase)}</Text>}
-            {fact && <Text style={styles.detail}>{fact}</Text>}
+            <Text style={styles.detail}>{describeRun()}</Text>
+            <Text style={styles.detail}>{fact ?? EMPTY_LINE}</Text>
           </View>
         )}
 
@@ -146,40 +161,30 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
   );
 
   function renderActions() {
-    const statistics = <Button label="Statistics" kind="plain" onPress={onOpenStats} disabled={measuring} />;
+    const hasSource = isValidSourceUrl(settings.sourceUrl);
     const links = (
       <View style={styles.links}>
         <Button label="Settings" kind="plain" onPress={onOpenSettings} disabled={measuring} />
-        {statistics}
+        <Button label="Statistics" kind="plain" onPress={onOpenStats} disabled={measuring} />
       </View>
     );
-    if (active) {
+    if (phase !== 'idle') {
       return (
         <>
-          <Button label="Stop" network={network} onPress={stop} />
-          {statistics}
-        </>
-      );
-    }
-    if (phase === 'done') {
-      return (
-        <>
-          <Button label="Feed Loop again" network={network} onPress={discard} />
-          {statistics}
-        </>
-      );
-    }
-    const hasSource = isValidSourceUrl(settings.sourceUrl);
-    if (phase === 'stopped' || phase === 'failed') {
-      return (
-        <>
-          {hasSource ? (
-            <Button label="Carry on" network={network} onPress={resume} disabled={starting} />
+          {active ? (
+            <Button label="Stop" network={network} onPress={stopRun} />
+          ) : phase === 'done' ? (
+            <Button label="Feed Loop again" network={network} onPress={discard} />
+          ) : hasSource ? (
+            <Button label="Carry on" network={network} onPress={carryOn} disabled={starting} />
           ) : (
             <Button label="Add a source" network={network} onPress={onOpenSettings} />
           )}
-          <Button label="Start over" kind="plain" onPress={discard} />
-          {links}
+          {/* These keep their place during a run, so that the screen does not move when it stops. */}
+          <Hidden when={active || phase === 'done'}>
+            <Button label="Start over" kind="plain" onPress={discard} />
+          </Hidden>
+          <Hidden when={active}>{links}</Hidden>
         </>
       );
     }
@@ -222,7 +227,20 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
   }
 }
 
+/** Takes up the same space whether it shows or not. Out of reach for touches and screen readers while hidden. */
+const Hidden = ({ when, children }: { when: boolean; children: ReactNode }) => (
+  <View
+    style={when && styles.hidden}
+    pointerEvents={when ? 'none' : 'auto'}
+    accessibilityElementsHidden={when}
+    importantForAccessibility={when ? 'no-hide-descendants' : 'auto'}
+  >
+    {children}
+  </View>
+);
+
 const styles = StyleSheet.create({
+  hidden: { opacity: 0 },
   page: { flex: 1 },
   screen: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 20, padding: 24 },
   headline: { fontSize: 30, fontWeight: '800', color: colors.ink, textAlign: 'center' },

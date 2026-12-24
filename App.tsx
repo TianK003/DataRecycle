@@ -38,7 +38,7 @@ export default function App() {
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
         <StatusBar style="dark" />
         {screen === 'settings' && <SettingsScreen settings={settings} onChange={changeSettings} onClose={goHome} />}
-        {/* Read again on every report from the engine, so the numbers grow during a run. */}
+        {/* Read again on every report from the engine, so the numbers are never out of date. */}
         {screen === 'stats' && <StatsScreen stats={BurnEngine.getStats()} network={network} onClose={goHome} />}
         {screen === 'home' && (
           <HomeScreen

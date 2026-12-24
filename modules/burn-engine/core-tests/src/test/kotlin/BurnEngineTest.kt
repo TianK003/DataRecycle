@@ -7,28 +7,41 @@ import io.github.tiank003.datarecycle.burnengine.core.DownloadSource
 import io.github.tiank003.datarecycle.burnengine.core.Permit
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
+import io.github.tiank003.datarecycle.burnengine.core.RunEnd
 import io.github.tiank003.datarecycle.burnengine.core.SOURCE_HEADER
+import io.github.tiank003.datarecycle.burnengine.core.TrafficSource
 import io.github.tiank003.datarecycle.burnengine.core.UsageMeter
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BurnEngineTest {
   private val body = ByteArray(256 * 1024)
   private val pool = Executors.newCachedThreadPool()
+  private val requests = AtomicInteger()
   private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
     executor = pool
     createContext("/ok") { it.responseHeaders.add(SOURCE_HEADER, "1"); it.sendResponseHeaders(200, body.size.toLong()); it.responseBody.use { out -> out.write(body) } }
     createContext("/stranger") { it.sendResponseHeaders(200, body.size.toLong()); it.responseBody.use { out -> out.write(body) } }
     createContext("/denied") { it.sendResponseHeaders(403, -1); it.close() }
     createContext("/busy") { it.sendResponseHeaders(503, -1); it.close() }
+    createContext("/empty") { requests.incrementAndGet(); it.responseHeaders.add(SOURCE_HEADER, "1"); it.sendResponseHeaders(200, -1); it.close() }
+    createContext("/tiny") { requests.incrementAndGet(); it.responseHeaders.add(SOURCE_HEADER, "1"); it.sendResponseHeaders(200, 1); it.responseBody.use { out -> out.write(1) } }
+    createContext("/silent") { Thread.sleep(20_000) }
+    createContext("/stalled") { it.responseHeaders.add(SOURCE_HEADER, "1"); it.sendResponseHeaders(200, 0); it.responseBody.write(ByteArray(1_000)); it.responseBody.flush(); Thread.sleep(20_000) }
     start()
   }
   private val statuses: MutableList<BurnStatus> = Collections.synchronizedList(mutableListOf())
@@ -132,5 +145,168 @@ class BurnEngineTest {
     val result = engine.run()
     assertEquals(Phase.STOPPED to Reason.STOPPED_BY_USER, result.phase to result.reason)
     assertTrue((System.nanoTime() - started) / 1e9 < 2.0)
+  }
+
+  /** Runs any source, for behaviour that a real server cannot show reliably. */
+  private fun engine(
+    source: TrafficSource,
+    connections: Int = 1,
+    target: Long = 1_000_000,
+    limit: Long? = null,
+    tickMillis: Long = 10,
+    maxFailures: Int = 3,
+    backoffMillis: Long = 1,
+    systemCounter: () -> Long? = { null },
+    onStatus: (BurnStatus) -> Unit = { statuses.add(it) },
+  ) = BurnEngine(
+    BurnConfig("https://unused.example", target, limit, connections), source, UsageMeter(0, systemCounter), { Permit.Go },
+    onStatus, tickMillis, maxFailures, { backoffMillis },
+  )
+
+  /** Ends the run after [millis], so that a run which never ends by itself fails its test instead of hanging. */
+  private fun BurnEngine.runFor(millis: Long): BurnStatus {
+    thread(isDaemon = true) { Thread.sleep(millis); stop(Reason.STOPPED_BY_USER) }
+    return run()
+  }
+
+  @Test
+  fun `gives up on a source that sends no data`() {
+    val result = engine("/empty", 1_000_000).runFor(1_000)
+    assertEquals(Phase.FAILED to Reason.SOURCE_UNREACHABLE, result.phase to result.reason)
+    assertTrue(requests.get() <= 6, "made ${requests.get()} requests")
+  }
+
+  @Test
+  fun `does not flood a source that sends very little`() {
+    engine("/tiny", 1_000_000).runFor(300)
+    // Two connections, each with at most one request per 10 ms.
+    assertTrue(requests.get() in 2..70, "made ${requests.get()} requests")
+  }
+
+  @Test
+  fun `gives up when the source keeps crashing`() {
+    val result = engine({ _, _ -> throw SecurityException("no") }).runFor(1_000)
+    assertEquals(Phase.FAILED to Reason.SOURCE_UNREACHABLE, result.phase to result.reason)
+  }
+
+  @Test
+  fun `stops within 2 seconds when every connection is stalled`() {
+    for (path in listOf("/silent", "/stalled")) {
+      val engine = engine(path, 1_000_000)
+      var stopped = 0L
+      thread { Thread.sleep(200); stopped = System.nanoTime(); engine.stop(Reason.STOPPED_BY_USER) }
+      engine.run()
+      val seconds = (System.nanoTime() - stopped) / 1e9
+      assertTrue(seconds < 2.0, "$path took $seconds s")
+    }
+  }
+
+  @Test
+  fun `cancelling a download ends it even before the source answers`() {
+    val source = DownloadSource(URI("http://127.0.0.1:${server.address.port}/silent").toURL(), local)
+    val download = thread(isDaemon = true) {
+      try {
+        source.transfer({ false }) {}
+      } catch (e: IOException) {
+        // The connection was closed.
+      }
+    }
+    Thread.sleep(200)
+    source.cancel()
+    download.join(1_000)
+    assertFalse(download.isAlive)
+  }
+
+  @Test
+  fun `one outage does not count once per connection`() {
+    val calls = ConcurrentHashMap<String, Int>()
+    // Every connection fails twice before the source recovers.
+    val source = TrafficSource { _, onBytes ->
+      if (calls.merge(Thread.currentThread().name, 1, Int::plus)!! <= 2) throw IOException("busy")
+      onBytes(1_000_000)
+    }
+    assertEquals(Phase.DONE, engine(source, connections = 4, backoffMillis = 50).runFor(2_000).phase)
+  }
+
+  @Test
+  fun `bytes on one connection clear the failures of the others`() {
+    val failed = AtomicInteger()
+    val source = TrafficSource { _, onBytes ->
+      if (Thread.currentThread().name == "burn-0") {
+        Thread.sleep(5)
+        onBytes(1)
+      } else {
+        failed.incrementAndGet()
+        throw IOException("busy")
+      }
+    }
+    val result = engine(source, connections = 2, tickMillis = 1, backoffMillis = 40).runFor(500)
+    assertEquals(Reason.STOPPED_BY_USER, result.reason)
+    assertTrue(failed.get() > 3, "failed ${failed.get()} times")
+  }
+
+  @Test
+  fun `stops its workers when reporting a status fails`() {
+    val calls = AtomicInteger()
+    val source = TrafficSource { shouldStop, onBytes ->
+      while (!shouldStop()) {
+        Thread.sleep(1)
+        calls.incrementAndGet()
+        onBytes(1)
+      }
+    }
+    assertFailsWith<IllegalStateException> { engine(source, onStatus = { error("no screen") }).run() }
+    val before = calls.get()
+    Thread.sleep(100)
+    assertEquals(before, calls.get())
+  }
+
+  @Test
+  fun `reads the system counter once per tick, not on every read`() {
+    val lookups = AtomicInteger()
+    val source = TrafficSource { _, onBytes -> repeat(10_000) { onBytes(100) } }
+    val result = engine(source, tickMillis = 50, systemCounter = { lookups.incrementAndGet().toLong() }).run()
+    assertEquals(Phase.DONE, result.phase)
+    assertTrue(lookups.get() < 50, "looked up ${lookups.get()} times")
+  }
+
+  @Test
+  fun `stops once the system counter reaches the target`() {
+    val system = AtomicLong()
+    val source = TrafficSource { shouldStop, onBytes ->
+      while (!shouldStop()) {
+        Thread.sleep(1)
+        system.addAndGet(100_000)
+        onBytes(1)
+      }
+    }
+    assertEquals(Phase.DONE, engine(source, systemCounter = system::get).runFor(2_000).phase)
+  }
+
+  @Test
+  fun `does not blame mobile data once it is back but the source fails`() {
+    val calls = AtomicInteger()
+    val connector = Connector { url -> if (calls.incrementAndGet() <= 2) null else local.open(url) }
+    val config = BurnConfig("https://unused.example", 1_000_000, null, connections = 1)
+    val url = URI("http://127.0.0.1:${server.address.port}/busy").toURL()
+    BurnEngine(
+      config, DownloadSource(url, connector), UsageMeter(0) { null }, { Permit.Go }, { statuses.add(it) },
+      tickMillis = 10, backoffMillis = { 5_000 },
+    ).runFor(500)
+    assertTrue(statuses.any { it.reason == Reason.NO_MOBILE_DATA })
+    assertEquals(Phase.RUNNING, statuses.last { !it.phase.isFinal }.phase)
+  }
+
+  @Test
+  fun `honours a stop that came before the engine existed`() {
+    val end = RunEnd()
+    end.set(Phase.WAITING, Reason.NO_MOBILE_DATA)
+    end.set(Phase.STOPPED, Reason.STOPPED_BY_USER)
+    val source = TrafficSource { _, _ -> error("should not run") }
+    val config = BurnConfig("https://unused.example", 1_000_000, null, connections = 1)
+    val result = BurnEngine(config, source, UsageMeter(0) { null }, { Permit.Go }, { statuses.add(it) }, end = end).run()
+    // The first end wins. Waiting is a valid one: Android starts the run again by itself.
+    assertEquals(Phase.WAITING to Reason.NO_MOBILE_DATA, result.phase to result.reason)
+    assertEquals(0, result.usedBytes)
   }
 }

@@ -1,0 +1,93 @@
+package io.github.tiank003.datarecycle.burnengine
+
+import android.content.Context
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import io.github.tiank003.datarecycle.burnengine.core.BurnConfig
+import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
+import io.github.tiank003.datarecycle.burnengine.core.SpeedTestException
+
+class StartOptions : Record {
+  @Field val sourceUrl: String = ""
+  @Field val targetBytes: Double = 0.0
+  @Field val maxBytesPerSecond: Double? = null
+  @Field val connections: Int = 4
+  @Field val initialBytes: Double = 0.0
+}
+
+class BurnEngineModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
+
+  override fun definition() = ModuleDefinition {
+    Name("BurnEngine")
+
+    Events("onStatus")
+
+    OnCreate {
+      BurnController.listener = { sendEvent("onStatus", it.toMap()) }
+    }
+
+    OnDestroy {
+      BurnController.listener = null
+    }
+
+    Function("getStatus") {
+      BurnController.currentStatus(context).toMap()
+    }
+
+    Function("start") { options: StartOptions ->
+      BurnController.start(
+        context,
+        BurnConfig(
+          sourceUrl = options.sourceUrl,
+          targetBytes = options.targetBytes.toLong(),
+          maxBytesPerSecond = options.maxBytesPerSecond?.toLong(),
+          connections = options.connections,
+          initialBytes = options.initialBytes.toLong(),
+        ),
+      )
+    }
+
+    Function("resume") {
+      BurnController.resume(context)
+    }
+
+    Function("stop") {
+      BurnController.stop(context)
+    }
+
+    Function("discard") {
+      BurnController.discard(context)
+    }
+
+    AsyncFunction("measureSpeed") { sourceUrl: String, maxBytes: Double ->
+      try {
+        val result = BurnController.measureSpeed(context, sourceUrl, maxBytes.toLong())
+        mapOf("bytesPerSecond" to result.bytesPerSecond.toDouble(), "usedBytes" to result.usedBytes.toDouble())
+      } catch (e: SpeedTestException) {
+        throw CodedException(e.reason.id, "The speed test failed: ${e.reason.id}", e)
+      }
+    }
+
+    Function("loadSettings") {
+      RunStore(context).settings
+    }
+
+    Function("saveSettings") { json: String ->
+      RunStore(context).settings = json
+    }
+  }
+
+  private fun BurnStatus.toMap() = mapOf(
+    "phase" to phase.id,
+    "usedBytes" to usedBytes.toDouble(),
+    "targetBytes" to targetBytes.toDouble(),
+    "bytesPerSecond" to bytesPerSecond.toDouble(),
+    "reason" to reason?.id,
+  )
+}

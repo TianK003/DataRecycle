@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.tiank003.datarecycle'
+version = '1.0.0'
+
+android {
+  namespace "io.github.tiank003.datarecycle.burnengine"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

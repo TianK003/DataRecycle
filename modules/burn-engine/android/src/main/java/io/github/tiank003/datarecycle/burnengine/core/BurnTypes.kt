@@ -46,7 +46,10 @@ enum class Reason(val id: String) {
   SOURCE_REJECTED("source_rejected"),
   SOURCE_UNREACHABLE("source_unreachable"),
   STOPPED_BY_USER("stopped_by_user"),
-  STOPPED_BY_SYSTEM("stopped_by_system"),
+  STOPPED_BY_SYSTEM("stopped_by_system");
+
+  /** The reason to give once the run no longer waits. What it waited for then says nothing about why it stopped. */
+  fun onceStopped(): Reason = if (this == NO_MOBILE_DATA || this == TOO_HOT) STOPPED_BY_SYSTEM else this
 }
 
 /**

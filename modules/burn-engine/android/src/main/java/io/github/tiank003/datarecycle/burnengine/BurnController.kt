@@ -16,6 +16,7 @@ import io.github.tiank003.datarecycle.burnengine.core.RunEnd
 import io.github.tiank003.datarecycle.burnengine.core.SpeedResult
 import io.github.tiank003.datarecycle.burnengine.core.SpeedTest
 import io.github.tiank003.datarecycle.burnengine.core.UsageMeter
+import java.net.MalformedURLException
 import java.net.URL
 
 /** The single place that starts, stops and reports on a run. Shared by the module and the services. */
@@ -38,7 +39,7 @@ object BurnController {
   fun resume(context: Context, sourceUrl: String) {
     val store = RunStore(context)
     val saved = checkNotNull(store.loadRun()) { "There is no run to continue" }
-    val reason = store.endReason
+    val reason = store.endReason.onceStopped()
     launch(context, saved.copy(sourceUrl = sourceUrl), onFailure = {
       settle(context, saved.status(Phase.STOPPED, reason))
     })
@@ -101,7 +102,8 @@ object BurnController {
     val saved = store.loadRun() ?: return status
     // A run whose job is still queued starts again by itself.
     val queued = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && BurnJobService.isQueued(context)
-    return saved.status(if (queued) Phase.WAITING else Phase.STOPPED, store.endReason)
+    return if (queued) saved.status(Phase.WAITING, store.endReason)
+    else saved.status(Phase.STOPPED, store.endReason.onceStopped())
   }
 
   /** Runs the saved run on the calling thread until it ends or [end] is set. Called by the services. */
@@ -135,9 +137,16 @@ object BurnController {
   ): BurnStatus {
     val store = RunStore(context)
     BurnNotification.clearFinished(context)
+    val url = try {
+      URL(config.sourceUrl)
+    } catch (e: MalformedURLException) {
+      end.set(Phase.FAILED, Reason.NOT_A_SOURCE)
+      val (phase, reason) = end.get()!!
+      return config.status(phase, reason)
+    }
     return CellularConnector(context).use { connector ->
       BurnEngine(
-        config, DownloadSource(URL(config.sourceUrl), connector), UsageMeter(config.initialBytes, ::appTraffic),
+        config, DownloadSource(url, connector), UsageMeter(config.initialBytes, ::appTraffic),
         DevicePermit(context, connector),
         onStatus = {
           store.saveUsedBytes(it.usedBytes)

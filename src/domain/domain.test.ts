@@ -57,7 +57,7 @@ describe('settings', () => {
   });
 
   it('round-trips', () => {
-    const settings = { sourceUrl: 'https://a.example/?key=1', targetGb: 50, maxMbps: 25, sharePercent: 50, deadlineHours: 6 };
+    const settings = { network: 'wifi', sourceUrl: 'https://a.example/?key=1', targetGb: 50, maxMbps: 25, sharePercent: 50, deadlineHours: 6 };
     expect(parseSettings(JSON.stringify(settings))).toEqual(settings);
   });
 

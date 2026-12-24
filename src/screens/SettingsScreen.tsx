@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { BackHandler, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, ChoiceRow } from '../components/Controls';
 import {
   DEADLINE_CHOICES,
@@ -9,18 +8,13 @@ import {
   SHARE_CHOICES,
   TARGET_CHOICES,
 } from '../domain/settings';
+import { useBackButton } from '../hooks/useBackButton';
 import { colors } from '../theme';
 
 type Props = { settings: Settings; onChange: (settings: Settings) => void; onClose: () => void };
 
 export function SettingsScreen({ settings, onChange, onClose }: Props) {
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [onClose]);
+  useBackButton(onClose);
 
   const set = (change: Partial<Settings>) => onChange({ ...settings, ...change });
   const badLink = settings.sourceUrl !== '' && !isValidSourceUrl(settings.sourceUrl);
@@ -82,10 +76,10 @@ export function SettingsScreen({ settings, onChange, onClose }: Props) {
         />
 
         <Text style={styles.hint}>
-          DataRecycle only uses mobile data, never roaming. It pauses if your phone gets hot and stops when the battery
-          drops below 15%.
+          DataRecycle never uses roaming, phone hotspots or other metered Wi-Fi. It pauses if your phone gets hot and stops
+          when the battery drops below 15%. Restarting your phone resets everything here except the source link.
         </Text>
-        <Button label="Done" onPress={onClose} />
+        <Button label="Done" network={settings.network} onPress={onClose} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

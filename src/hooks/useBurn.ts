@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
-import BurnEngine, { type BurnStatus } from '../../modules/burn-engine';
+import BurnEngine, { type BurnStatus, type NetworkKind } from '../../modules/burn-engine';
 import { describeReason, describeTestError } from '../domain/messages';
 import { makePlan, type Plan } from '../domain/plan';
 import type { Settings } from '../domain/settings';
 import { gbToBytes } from '../domain/units';
 
 const CONNECTIONS = 4;
+const NO_TESTS: Record<NetworkKind, number> = { mobile: 0, wifi: 0 };
 
 /** Connects the screens to the native engine. */
 export function useBurn(settings: Settings) {
   const [status, setStatus] = useState<BurnStatus>(() => BurnEngine.getStatus());
-  const [measured, setMeasured] = useState<{ sourceUrl: string; bytesPerSecond: number } | null>(null);
-  /** Data used by speed tests since the last run started or was discarded. It counts towards the next run. */
-  const [testBytes, setTestBytes] = useState(0);
+  const [measured, setMeasured] = useState<{
+    sourceUrl: string;
+    network: NetworkKind;
+    bytesPerSecond: number;
+  } | null>(null);
+  /** Data used by speed tests since the last run started or was discarded. It counts towards the next run
+   *  on the same network. */
+  const [tests, setTests] = useState(NO_TESTS);
+  const testBytes = tests[settings.network];
   const [measuring, setMeasuring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -25,23 +32,24 @@ export function useBurn(settings: Settings) {
     return () => subscription.remove();
   }, []);
 
-  // A speed measured for another source says nothing about this one.
-  const speed = measured?.sourceUrl === settings.sourceUrl ? measured : null;
+  // A speed measured for another source or network says nothing about this one.
+  const speed =
+    measured?.sourceUrl === settings.sourceUrl && measured.network === settings.network ? measured : null;
   const plan: Plan | null = speed ? makePlan(settings, speed.bytesPerSecond, testBytes) : null;
 
   function forgetTests() {
     setMeasured(null);
-    setTestBytes(0);
+    setTests(NO_TESTS);
   }
 
   async function measure() {
     setError(null);
     setMeasuring(true);
-    const { sourceUrl } = settings;
+    const { sourceUrl, network } = settings;
     try {
-      const result = await BurnEngine.measureSpeed(sourceUrl, gbToBytes(settings.targetGb));
-      setMeasured({ sourceUrl, bytesPerSecond: result.bytesPerSecond });
-      setTestBytes((used) => used + result.usedBytes);
+      const result = await BurnEngine.measureSpeed(sourceUrl, gbToBytes(settings.targetGb), network);
+      setMeasured({ sourceUrl, network, bytesPerSecond: result.bytesPerSecond });
+      setTests((used) => ({ ...used, [network]: used[network] + result.usedBytes }));
     } catch (e) {
       setError(describeTestError((e as { code?: string }).code ?? null));
     } finally {
@@ -79,6 +87,7 @@ export function useBurn(settings: Settings) {
         maxBytesPerSecond: plan.limitBytesPerSecond,
         connections: CONNECTIONS,
         initialBytes: testBytes,
+        network: settings.network,
       });
       // The speed tests now belong to this run. The next run starts with a fresh one.
       forgetTests();

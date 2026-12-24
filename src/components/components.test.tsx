@@ -1,11 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated } from 'react-native';
+import { Confetti, makeVolley } from './Confetti';
 import { Button, ChoiceRow } from './Controls';
+import { DataRain, makePieces, SHOWERS } from './DataRain';
+import { KartRace } from './KartRace';
 import { Mascot, type Mood } from './Mascot';
-import { makePieces, Particles } from './Particles';
 import { Ring } from './Ring';
 
 afterEach(() => jest.restoreAllMocks());
+
+// React Native's own mock is not restored above, so one test would leave animations off for the next.
+beforeEach(() => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+});
 
 it('presses buttons, but not disabled ones', async () => {
   const onPress = jest.fn();
@@ -42,15 +49,55 @@ it('keeps progress between 0 and 100', async () => {
 
 it('hides decoration when animations are turned off', async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-  await render(<Particles kind="confetti" />);
+  await render(
+    <>
+      <Confetti />
+      <DataRain />
+    </>,
+  );
   expect(screen.queryByTestId('confetti')).toBeNull();
+  // The rain fades in, and testing-library skips what cannot be seen yet.
+  expect(screen.queryByTestId('rain', { includeHiddenElements: true })).toBeNull();
 });
 
-it.each([8, 28])('spreads %i particles over as many places', (count) => {
-  expect(new Set(makePieces(count, 340).map((piece) => piece.x)).size).toBe(count);
+it.each(SHOWERS)('spreads a shower of $count over as many places', (shower) => {
+  expect(new Set(makePieces(shower).map((piece) => piece.x)).size).toBe(shower.count);
 });
 
-const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad'];
+it('changes the data rain after a while', async () => {
+  jest.useFakeTimers();
+  await render(<DataRain />);
+  const pieces = () => (screen.getByTestId('rain', { includeHiddenElements: true }).children[0] as ReturnType<typeof screen.getByTestId>).children.length;
+  expect(pieces()).toBe(SHOWERS[0].count);
+  await act(() => jest.advanceTimersByTime(6000));
+  expect(pieces()).toBe(SHOWERS[1].count);
+  jest.useRealTimers();
+});
+
+it.each([
+  [0, 0],
+  [1, 400],
+] as const)('fires cannon %i from its corner, up and across the screen', (side, corner) => {
+  for (const { x, y } of makeVolley(40, side, 400, 800)) {
+    expect([x[0], y[0]]).toEqual([corner, 800]);
+    const top = Math.min(...y);
+    expect(top).toBeGreaterThan(0);
+    expect(top).toBeLessThan(700);
+    expect(Math.abs(x[x.length - 1] - corner)).toBeGreaterThan(20);
+  }
+});
+
+it('keeps the kart still when animations are turned off', async () => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  const start = jest.fn();
+  const stop = jest.fn();
+  jest.spyOn(Animated, 'loop').mockReturnValue({ start, stop, reset: jest.fn() } as never);
+  await render(<KartRace network="wifi" />);
+  expect(screen.getByRole('button', { name: 'Loop is racing' })).toBeTruthy();
+  expect(stop).toHaveBeenCalledTimes(start.mock.calls.length);
+});
+
+const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad', 'racing'];
 
 it.each(MOODS)('moves while %s', async (mood) => {
   const loop = jest.spyOn(Animated, 'loop');

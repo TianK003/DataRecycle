@@ -1,4 +1,7 @@
+import type { NetworkKind } from '../../modules/burn-engine';
+
 export type Settings = {
+  network: NetworkKind;
   /** Full link to the data source, including its key. */
   sourceUrl: string;
   targetGb: number;
@@ -11,6 +14,7 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  network: 'mobile',
   sourceUrl: '',
   targetGb: 10,
   maxMbps: null,
@@ -37,6 +41,7 @@ export function parseSettings(json: string | null): Settings {
   const positive = (value: unknown): value is number => typeof value === 'number' && value > 0;
   const d = DEFAULT_SETTINGS;
   return {
+    network: saved.network === 'wifi' ? 'wifi' : d.network,
     sourceUrl: typeof saved.sourceUrl === 'string' ? saved.sourceUrl : d.sourceUrl,
     targetGb: positive(saved.targetGb) ? saved.targetGb : d.targetGb,
     maxMbps: positive(saved.maxMbps) ? saved.maxMbps : d.maxMbps,

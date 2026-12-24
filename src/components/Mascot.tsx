@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
+import type { NetworkKind } from '../../modules/burn-engine';
+import { useMoves, type Move } from '../hooks/useMoves';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { colors } from '../theme';
+import { accents, colors } from '../theme';
 
-export type Mood = 'hungry' | 'eating' | 'resting' | 'full' | 'sad';
+export type Mood = 'hungry' | 'eating' | 'resting' | 'full' | 'sad' | 'racing';
 
 const LABELS: Record<Mood, string> = {
   hungry: 'Loop looks hungry',
@@ -12,42 +14,44 @@ const LABELS: Record<Mood, string> = {
   resting: 'Loop is resting',
   full: 'Loop is full and happy',
   sad: 'Loop feels unwell',
+  racing: 'Loop is racing',
+};
+
+/** Wi-Fi Loop matches wifiLoop in scripts/render-assets.mjs. */
+const LOOKS = {
+  mobile: { body: accents.mobile.main, feet: accents.mobile.dark, shine: '#B9F6DA', cheeks: colors.sun },
+  wifi: { body: accents.wifi.main, feet: accents.wifi.dark, shine: '#E8F5FF', cheeks: '#FFB3C1' },
 };
 
 const BODY = 'M100 36 C152 36 178 72 178 114 C178 158 148 184 100 184 C52 184 22 158 22 114 C22 72 48 36 100 36 Z';
 const LINE = { stroke: colors.ink, strokeWidth: 6, strokeLinecap: 'round' as const, fill: 'none' };
 
-/** A target value and the milliseconds taken to get there. Moving to the same value is a pause. */
-type Move = readonly [value: number, ms: number];
-
 const BODY_MOVES: Record<Mood, readonly Move[]> = {
   hungry: [[1, 1400], [0, 1400]],
-  eating: [[1, 220], [0, 220]],
+  // In step with CHEW: munch, squash for the gulp, stretch, and munch on.
+  eating: [
+    [1, 210], [0, 210], [1, 210], [0, 210], [1, 210], [0, 210], [1, 210], [0, 210],
+    [2.2, 250], [0, 250], [-1, 180], [0, 350],
+    [1, 212], [0, 212], [1, 212], [0, 211], [1, 212], [0, 211],
+  ],
   resting: [[1, 2200], [0, 2200]],
   full: [[1, 260], [0, 260], [-1, 260], [0, 260]],
   sad: [[1, 2600], [0, 2600]],
+  racing: [[1, 80], [0, 80]],
 };
 const BLINK: readonly Move[] = [[0, 2700], [1, 90], [0, 120], [0, 900], [1, 90], [0, 120]];
 const GLANCE: readonly Move[] = [[0, 900], [-1, 250], [-1, 800], [1, 350], [1, 800], [0, 250]];
-const CHEW: readonly Move[] = [[1, 140], [0, 140]];
+/** 0 is an open mouth, 1 a closed one, and below 0 is wide open. Six bites, a gulp, a big gape, then three more bites. */
+const CHEW: readonly Move[] = [
+  [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
+  [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
+  [1, 120], [1, 380], [-0.25, 160], [-0.25, 250], [0, 120],
+  [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
+  [1, 90], [1, 200], [0, 140],
+];
+const FOLLOW_FOOD: readonly Move[] = [[0, 600], [1, 200], [1, 500], [-1, 300], [-1, 600], [0, 200]];
 const SIGNAL: readonly Move[] = [[1, 330], [0, 330]];
 const DRIFT: readonly Move[] = [[1, 3200]];
-
-/** An animated value that repeats `moves`, or rests at 0 when there are none. */
-function useMoves(moves: readonly Move[] | null) {
-  const [value] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    value.setValue(0);
-    if (!moves) return;
-    const steps = moves.map(([toValue, duration]) =>
-      Animated.timing(value, { toValue, duration, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-    );
-    const loop = Animated.loop(Animated.sequence(steps));
-    loop.start();
-    return () => loop.stop();
-  }, [moves, value]);
-  return value;
-}
 
 const between = (value: Animated.Value, from: number, to: number) =>
   value.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
@@ -58,19 +62,22 @@ type Props = {
   size?: number;
   /** How much of the meal is eaten, from 0 to 1. Loop gets rounder. */
   fullness?: number;
+  /** Sets Loop's colour and what grows out of the head. */
+  network?: NetworkKind;
 };
 
 /** Loop, the data-eating mascot. Artwork matches assets/source/loop.svg. */
-export function Mascot({ mood, onPoke, size = 200, fullness = 0 }: Props) {
+export function Mascot({ mood, onPoke, size = 200, fullness = 0, network = 'mobile' }: Props) {
   const still = useReducedMotion();
   const eating = mood === 'eating' && !still;
-  const awake = (mood === 'hungry' || mood === 'eating' || mood === 'sad') && !still;
+  const awake = mood !== 'resting' && mood !== 'full' && !still;
+  const look = LOOKS[network];
 
   const body = useMoves(still ? null : BODY_MOVES[mood]);
   const blink = useMoves(awake ? BLINK : null);
-  const glance = useMoves(mood === 'hungry' && !still ? GLANCE : null);
+  const glance = useMoves(still ? null : mood === 'hungry' ? GLANCE : eating ? FOLLOW_FOOD : null);
   const chew = useMoves(eating ? CHEW : null);
-  const signal = useMoves(eating ? SIGNAL : null);
+  const signal = useMoves(eating || (mood === 'racing' && !still) ? SIGNAL : null);
   const [poke] = useState(() => new Animated.Value(0));
 
   function handlePress() {
@@ -108,33 +115,53 @@ export function Mascot({ mood, onPoke, size = 200, fullness = 0 }: Props) {
       <Layer origin="92%" transform={[{ scaleX: belly }]}>
         <Layer origin="92%" transform={[{ scaleX: between(poke, 1, 1.14) }, { scaleY: between(poke, 1, 0.82) }]}>
           <Layer origin="92%" transform={pose}>
-            {/* Signal bars jump like a strong connection while Loop eats. */}
+            {/* Signal bars, or Wi-Fi waves, jump like a strong connection while Loop eats. */}
             <Layer origin="23%" transform={[{ scaleY: between(signal, 1, 0.5) }]}>
               <Art>
-                <Rect x="80" y="26" width="10" height="20" rx="5" fill={colors.ink} />
-                <Rect x="110" y="6" width="10" height="40" rx="5" fill={colors.ink} />
+                {network === 'wifi' ? (
+                  <Path d="M75 11 Q100 -5 125 11" {...LINE} />
+                ) : (
+                  <>
+                    <Rect x="80" y="26" width="10" height="20" rx="5" fill={colors.ink} />
+                    <Rect x="110" y="6" width="10" height="40" rx="5" fill={colors.ink} />
+                  </>
+                )}
               </Art>
             </Layer>
             <Layer origin="23%" transform={[{ scaleY: between(signal, eating ? 0.6 : 1, 1.15) }]}>
               <Art>
-                <Rect x="95" y="16" width="10" height="30" rx="5" fill={colors.ink} />
+                {network === 'wifi' ? (
+                  <>
+                    <Circle cx="100" cy="32" r="6" fill={colors.ink} />
+                    <Path d="M86 22 Q100 11 114 22" {...LINE} />
+                  </>
+                ) : (
+                  <Rect x="95" y="16" width="10" height="30" rx="5" fill={colors.ink} />
+                )}
               </Art>
             </Layer>
             <Layer>
               <Art>
-                <G fill={colors.mintDark}>
+                <G fill={look.feet}>
                   <Ellipse cx="75" cy="184" rx="18" ry="9" />
                   <Ellipse cx="125" cy="184" rx="18" ry="9" />
                 </G>
-                <Path d={BODY} fill={colors.mint} />
-                <Path d="M48 78 C56 60 72 51 88 49" stroke="#B9F6DA" strokeWidth="8" strokeLinecap="round" fill="none" />
-                <Circle cx="50" cy="118" r="8" fill={colors.sun} opacity="0.8" />
-                <Circle cx="150" cy="118" r="8" fill={colors.sun} opacity="0.8" />
+                <Path d={BODY} fill={look.body} />
+                <Path d="M48 78 C56 60 72 51 88 49" stroke={look.shine} strokeWidth="8" strokeLinecap="round" fill="none" />
+                <Circle cx="50" cy="118" r="8" fill={look.cheeks} opacity="0.8" />
+                <Circle cx="150" cy="118" r="8" fill={look.cheeks} opacity="0.8" />
               </Art>
             </Layer>
             <Layer origin="47%" transform={[{ scaleY: between(blink, 1, 0.08) }]}>
               <Eyes mood={mood} glance={glance} size={size} />
             </Layer>
+            {mood === 'racing' && (
+              <Layer>
+                <Art>
+                  <Goggles />
+                </Art>
+              </Layer>
+            )}
             <Layer origin="61%" transform={[{ scaleY: between(chew, 1, 0.25) }]}>
               <Art>
                 <Mouth mood={mood} />
@@ -182,8 +209,9 @@ function Eyes({ mood, glance, size }: { mood: Mood; glance: Animated.Value; size
       </Art>
     );
   }
-  // Loop looks up at falling food, and around for some when hungry.
-  const look = [{ translateX: between(glance, 0, size * 0.025) }, { translateY: mood === 'eating' ? -size * 0.025 : 0 }];
+  // Loop looks up at falling food, around for some when hungry, and at the road when racing.
+  const step = size * 0.025;
+  const look = [{ translateX: mood === 'racing' ? step : between(glance, 0, step) }, { translateY: mood === 'eating' ? -step : 0 }];
   return (
     <>
       <Layer>
@@ -203,6 +231,14 @@ function Eyes({ mood, glance, size }: { mood: Mood; glance: Animated.Value; size
     </>
   );
 }
+
+const Goggles = () => (
+  <G>
+    <Path d="M24 92 H48 M96 94 H104 M152 92 H176" stroke={colors.ink} strokeWidth="9" />
+    <Circle cx="72" cy="94" r="24" fill="#CDEBFF" fillOpacity="0.35" stroke={colors.coral} strokeWidth="7" />
+    <Circle cx="128" cy="94" r="24" fill="#CDEBFF" fillOpacity="0.35" stroke={colors.coral} strokeWidth="7" />
+  </G>
+);
 
 function Mouth({ mood }: { mood: Mood }) {
   if (mood === 'hungry') return <Path d="M84 132 Q100 144 116 132" {...LINE} />;

@@ -1,10 +1,18 @@
 import * as Haptics from 'expo-haptics';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme';
+import type { NetworkKind } from '../../modules/burn-engine';
+import { accents, colors } from '../theme';
 
-type ButtonProps = { label: string; onPress: () => void; kind?: 'primary' | 'plain'; disabled?: boolean };
+type ButtonProps = {
+  label: string;
+  onPress: () => void;
+  kind?: 'primary' | 'plain';
+  disabled?: boolean;
+  /** Sets the colour of a primary button. */
+  network?: NetworkKind;
+};
 
-export function Button({ label, onPress, kind = 'primary', disabled = false }: ButtonProps) {
+export function Button({ label, onPress, kind = 'primary', disabled = false, network = 'mobile' }: ButtonProps) {
   const primary = kind === 'primary';
   return (
     <Pressable
@@ -16,7 +24,7 @@ export function Button({ label, onPress, kind = 'primary', disabled = false }: B
       }}
       style={({ pressed }) => [
         styles.button,
-        primary && styles.primary,
+        primary && { backgroundColor: accents[network].main, borderBottomWidth: 4, borderBottomColor: accents[network].dark },
         pressed && styles.pressed,
         disabled && styles.disabled,
       ]}
@@ -66,7 +74,6 @@ export function ChoiceRow<T extends number | null>({ title, hint, choices, value
 
 const styles = StyleSheet.create({
   button: { minHeight: 56, borderRadius: 28, paddingHorizontal: 28, alignItems: 'center', justifyContent: 'center' },
-  primary: { backgroundColor: colors.mint, borderBottomWidth: 4, borderBottomColor: colors.mintDark },
   pressed: { transform: [{ scale: 0.97 }] },
   disabled: { opacity: 0.5 },
   buttonText: { fontSize: 18, fontWeight: '700', color: colors.ink },

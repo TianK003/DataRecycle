@@ -142,6 +142,12 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
 
   function renderActions() {
     const statistics = <Button label="Statistics" kind="plain" onPress={onOpenStats} disabled={measuring} />;
+    const links = (
+      <View style={styles.links}>
+        <Button label="Settings" kind="plain" onPress={onOpenSettings} disabled={measuring} />
+        {statistics}
+      </View>
+    );
     if (active) {
       return (
         <>
@@ -167,9 +173,8 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
           ) : (
             <Button label="Add a source" network={network} onPress={onOpenSettings} />
           )}
-          <Button label="Settings" kind="plain" onPress={onOpenSettings} />
-          {statistics}
           <Button label="Start over" kind="plain" onPress={discard} />
+          {links}
         </>
       );
     }
@@ -198,8 +203,7 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
           onPress={measure}
           disabled={measuring || starting}
         />
-        <Button label="Settings" kind="plain" onPress={onOpenSettings} disabled={measuring} />
-        {statistics}
+        {links}
       </>
     );
   }
@@ -215,4 +219,5 @@ const styles = StyleSheet.create({
   warning: { fontSize: 16, fontWeight: '600', color: '#B3261E', textAlign: 'center' },
   news: { alignSelf: 'stretch', gap: 20 },
   actions: { alignSelf: 'stretch', gap: 8 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
 });

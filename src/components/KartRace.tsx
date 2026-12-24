@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   dash: { position: 'absolute', top: 250, width: 56, height: 8, borderRadius: 2, backgroundColor: colors.cream },
   gate: { position: 'absolute', left: 0, top: 0 },
   kart: { position: 'absolute', top: 44, width: 230, height: 190 },
-  driver: { position: 'absolute', left: 55, top: 0 },
+  driver: { position: 'absolute', left: 55, top: 16 },
   chassis: { position: 'absolute', left: 0, top: 70 },
   flame: { position: 'absolute', left: -34, top: 112, transformOrigin: ['100%', '50%', 0] },
   wheel: { position: 'absolute', top: 137, width: 50, height: 50 },

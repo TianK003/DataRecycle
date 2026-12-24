@@ -1,4 +1,4 @@
-import type { BurnStatus, Reason } from '../../modules/burn-engine';
+import type { BurnStatus, Phase, Reason } from '../../modules/burn-engine';
 import { BYTES_PER_GB } from './units';
 
 const REASONS: Record<Reason, string> = {
@@ -12,8 +12,10 @@ const REASONS: Record<Reason, string> = {
   stopped_by_system: 'Android paused the run. You can carry on from here.',
 };
 
-export const describeReason = (reason: string | null): string =>
-  REASONS[reason as Reason] ?? 'Something went wrong. Try again.';
+export const describeReason = (reason: string | null, phase?: Phase): string =>
+  phase === 'waiting' && reason === 'stopped_by_system'
+    ? 'Android paused the run. It carries on by itself.'
+    : (REASONS[reason as Reason] ?? 'Something went wrong. Try again.');
 
 /** A speed test that fails has ended, so nothing is waiting or will carry on by itself. */
 const TEST_ERRORS: Partial<Record<Reason, string>> = {

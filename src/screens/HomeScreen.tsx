@@ -82,7 +82,7 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
               {formatSpeed(bytesPerSecond)}, about {formatDuration((targetBytes - usedBytes) / bytesPerSecond)} left
             </Text>
           )}
-          {status.reason && <Text style={styles.detail}>{describeReason(status.reason)}</Text>}
+          {status.reason && <Text style={styles.detail}>{describeReason(status.reason, phase)}</Text>}
           {fact && <Text style={styles.detail}>{fact}</Text>}
         </View>
       )}

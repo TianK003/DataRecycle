@@ -302,7 +302,10 @@ it('tells screen readers about changes, but not about the counting', async () =>
   await render(<App />);
   const live = (text: string | RegExp) => {
     for (let node = screen.getByText(text) as ReturnType<typeof screen.getByText> | null; node; node = node.parent) {
-      if (node.props.accessibilityLiveRegion) return node.props.accessibilityLiveRegion;
+      if (!node.props.accessibilityLiveRegion) continue;
+      // On Android, React Native leaves out a View that only does layout, and its live region with it.
+      if (node.type !== 'Text') expect(node.props.collapsable).toBe(false);
+      return node.props.accessibilityLiveRegion;
     }
     return undefined;
   };

@@ -35,14 +35,14 @@ emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local bui
 
 ## Proposed architecture
 
-Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen, the notification and the saved run. The UI keeps no run state of its own.
+Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen and the saved run. The notification follows about every 3 seconds, because each update restarts its animation. The UI keeps no run state of its own.
 
 `core/` inside the engine is plain Kotlin with no Android imports, so `core-tests/` can test it on a normal JVM.
 
 ## Constraints
 
 - **Opt-in sources only:** the app refuses servers that do not send `X-DataRecycle-Source: 1`. This stops it being used to flood other people's sites. Do not weaken it.
-- **Android background work:** `dataSync` foreground services are limited to 6 hours a day on Android 15+, so Android 14+ uses a user-initiated data transfer job. It must be scheduled while the app is visible. Older versions use a foreground service.
+- **Android background work:** `dataSync` foreground services are limited to 6 hours a day on Android 15+, so Android 14+ uses a user-initiated data transfer job. It must be scheduled while the app is visible. By default Android stops such a job after 12 hours; the run then waits and Android starts it again. Older versions use a foreground service.
 - **Mobile network:** `NET_CAPABILITY_NOT_ROAMING` is expected to be rejected in `requestNetwork`, so roaming is checked in the network callback.
 - **Byte counting:** `TrafficStats` counters reset at reboot. Per-app counters cover all networks, not just mobile.
 - **F-Droid:** free licence, no proprietary libraries (Firebase, Play Services), buildable from source, and usually six months of public development.

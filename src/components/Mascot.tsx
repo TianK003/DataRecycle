@@ -26,13 +26,13 @@ const LOOKS = {
 const BODY = 'M100 36 C152 36 178 72 178 114 C178 158 148 184 100 184 C52 184 22 158 22 114 C22 72 48 36 100 36 Z';
 const LINE = { stroke: colors.ink, strokeWidth: 6, strokeLinecap: 'round' as const, fill: 'none' };
 
-const BODY_MOVES: Record<Mood, readonly Move[]> = {
+export const BODY_MOVES: Record<Mood, readonly Move[]> = {
   hungry: [[1, 1400], [0, 1400]],
-  // In step with CHEW: munch, squash for the gulp, stretch, and munch on.
+  // In step with CHEW: munch, squash and stretch for the big bite, and munch on. Never holds still, which looks stuck.
   eating: [
     [1, 210], [0, 210], [1, 210], [0, 210], [1, 210], [0, 210], [1, 210], [0, 210],
-    [2.2, 250], [0, 250], [-1, 180], [0, 350],
-    [1, 212], [0, 212], [1, 212], [0, 211], [1, 212], [0, 211],
+    [2.2, 200], [-1, 360], [0, 320],
+    [1, 210], [0, 210], [1, 210], [0, 210],
   ],
   resting: [[1, 2200], [0, 2200]],
   full: [[1, 260], [0, 260], [-1, 260], [0, 260]],
@@ -41,13 +41,12 @@ const BODY_MOVES: Record<Mood, readonly Move[]> = {
 };
 const BLINK: readonly Move[] = [[0, 2700], [1, 90], [0, 120], [0, 900], [1, 90], [0, 120]];
 const GLANCE: readonly Move[] = [[0, 900], [-1, 250], [-1, 800], [1, 350], [1, 800], [0, 250]];
-/** 0 is an open mouth, 1 a closed one, and below 0 is wide open. Six bites, a gulp, a big gape, then three more bites. */
-const CHEW: readonly Move[] = [
+/** 0 is an open mouth, 1 a closed one, and below 0 is wide open. Six bites, a big one, then three more. */
+export const CHEW: readonly Move[] = [
   [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
   [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
-  [1, 120], [1, 380], [-0.25, 160], [-0.25, 250], [0, 120],
+  [1, 200], [-0.25, 300], [1, 200], [0, 180],
   [1, 140], [0, 140], [1, 140], [0, 140], [1, 140], [0, 140],
-  [1, 90], [1, 200], [0, 140],
 ];
 const FOLLOW_FOOD: readonly Move[] = [[0, 600], [1, 200], [1, 500], [-1, 300], [-1, 600], [0, 200]];
 const SIGNAL: readonly Move[] = [[1, 330], [0, 330]];

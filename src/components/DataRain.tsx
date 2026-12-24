@@ -6,8 +6,10 @@ import { colors } from '../theme';
 const PALETTE = [colors.sun, colors.coral, colors.ink, colors.mintDark];
 /** Distance from the top of the ring to Loop's mouth. */
 const MOUTH = 170;
-const SHOWER_MS = 5000;
-const FADE_MS = 250;
+export const SHOWER_MS = 5000;
+const FADE_IN_MS = 200;
+/** How long the last shower lasts into the next one. */
+const OVERLAP_MS = 800;
 
 type Shower = {
   count: number;
@@ -81,32 +83,50 @@ function Drop({ piece, shower }: { piece: Piece; shower: Shower }) {
   return <Animated.View style={[styles.piece, style]} />;
 }
 
-/** Decoration only: bits of data raining into Loop's mouth, in showers that differ. */
-export function DataRain() {
-  const reducedMotion = useReducedMotion();
-  const [turn, setTurn] = useState(0);
+/** One shower, which fades in, and fades out while the next one starts. */
+function ShowerLayer({ shower, leaving }: { shower: Shower; leaving: boolean }) {
   const [fade] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    if (reducedMotion) return;
-    const to = (toValue: number) => Animated.timing(fade, { toValue, duration: FADE_MS, useNativeDriver: true });
-    const animation = Animated.sequence([to(1), Animated.delay(SHOWER_MS), to(0)]);
-    animation.start(({ finished }) => {
-      if (finished) setTurn(turn + 1);
+    const animation = Animated.timing(fade, {
+      toValue: leaving ? 0 : 1,
+      duration: leaving ? OVERLAP_MS : FADE_IN_MS,
+      useNativeDriver: true,
     });
+    animation.start();
     return () => animation.stop();
-  }, [turn, fade, reducedMotion]);
+  }, [leaving, fade]);
+
+  return (
+    <Animated.View style={[styles.layer, { opacity: fade }]}>
+      {makePieces(shower).map((piece, i) => (
+        <Drop key={i} piece={piece} shower={shower} />
+      ))}
+    </Animated.View>
+  );
+}
+
+/** Decoration only: bits of data raining into Loop's mouth, in showers that differ. It never stops raining. */
+export function DataRain() {
+  const reducedMotion = useReducedMotion();
+  /** The number of the current shower, after that of the one that is leaving, if any. */
+  const [turns, setTurns] = useState([0]);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const last = turns[turns.length - 1];
+    const settled = turns.length === 1;
+    const timer = setTimeout(() => setTurns(settled ? [last, last + 1] : [last]), settled ? SHOWER_MS : OVERLAP_MS);
+    return () => clearTimeout(timer);
+  }, [turns, reducedMotion]);
 
   if (reducedMotion) return null;
-  const shower = SHOWERS[turn % SHOWERS.length];
   return (
-    <Animated.View style={[styles.layer, { opacity: fade }]} pointerEvents="none" testID="rain">
-      <View key={turn} style={styles.layer}>
-        {makePieces(shower).map((piece, i) => (
-          <Drop key={i} piece={piece} shower={shower} />
-        ))}
-      </View>
-    </Animated.View>
+    <View style={styles.layer} pointerEvents="none" testID="rain">
+      {turns.map((turn, i) => (
+        <ShowerLayer key={turn} shower={SHOWERS[turn % SHOWERS.length]} leaving={i < turns.length - 1} />
+      ))}
+    </View>
   );
 }
 

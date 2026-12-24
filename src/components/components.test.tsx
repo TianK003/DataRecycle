@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { Confetti, makeVolley } from './Confetti';
 import { Button, ChoiceRow } from './Controls';
-import { DataRain, makePieces, SHOWERS } from './DataRain';
+import { DataRain, makePieces, SHOWER_MS, SHOWERS } from './DataRain';
 import { KartRace } from './KartRace';
-import { Mascot, type Mood } from './Mascot';
+import { BODY_MOVES, CHEW, Mascot, type Mood } from './Mascot';
 import { makeCurve } from '../hooks/useMoves';
 import { Ring } from './Ring';
 
@@ -71,13 +71,26 @@ it.each(SHOWERS)('spreads a shower of $count over as many places and moments', (
   }
 });
 
+it('never stands still while eating, and keeps the mouth in step with the body', () => {
+  for (const moves of [CHEW, BODY_MOVES.eating]) {
+    // Going from a value to the same value is a pause. The last move leads back to the first.
+    moves.forEach(([value], i) => expect(value).not.toBe(moves[(i + moves.length - 1) % moves.length][0]));
+  }
+  expect(makeCurve(CHEW, false).ms).toBe(makeCurve(BODY_MOVES.eating, false).ms);
+});
+
 it('changes the data rain after a while', async () => {
   jest.useFakeTimers();
   await render(<DataRain />);
-  const pieces = () => (screen.getByTestId('rain', { includeHiddenElements: true }).children[0] as ReturnType<typeof screen.getByTestId>).children.length;
-  expect(pieces()).toBe(SHOWERS[0].count);
-  await act(() => jest.advanceTimersByTime(6000));
-  expect(pieces()).toBe(SHOWERS[1].count);
+  const rain = () => screen.getByTestId('rain', { includeHiddenElements: true });
+  const showers = () => rain().children.map((shower) => (shower as ReturnType<typeof rain>).children.length);
+  const [first, second] = SHOWERS;
+  expect(showers()).toEqual([first.count]);
+  // The next shower starts before the last one is gone, so that it never stops raining.
+  await act(() => jest.advanceTimersByTime(SHOWER_MS));
+  expect(showers()).toEqual([first.count, second.count]);
+  await act(() => jest.advanceTimersByTime(SHOWER_MS - 100));
+  expect(showers()).toEqual([second.count]);
   jest.useRealTimers();
 });
 

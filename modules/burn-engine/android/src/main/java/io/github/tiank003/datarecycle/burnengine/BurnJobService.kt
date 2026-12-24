@@ -12,6 +12,7 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.PowerManager
 import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
+import io.github.tiank003.datarecycle.burnengine.core.NotificationPace
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
 import io.github.tiank003.datarecycle.burnengine.core.RunEnd
@@ -23,11 +24,13 @@ class BurnJobService : JobService() {
   private var current = RunEnd()
 
   override fun onStartJob(params: JobParameters): Boolean {
-    show(params, BurnController.currentStatus(this).copy(phase = Phase.RUNNING))
+    val status = BurnController.currentStatus(this).copy(phase = Phase.RUNNING, reason = null)
+    show(params, status)
+    val pace = NotificationPace(status)
     val end = RunEnd().also { current = it }
     thread(name = "burn-job") {
       try {
-        BurnController.execute(applicationContext, end) { show(params, it) }
+        BurnController.execute(applicationContext, end) { if (pace.isDue(it)) show(params, it) }
       } finally {
         jobFinished(params, false)
       }

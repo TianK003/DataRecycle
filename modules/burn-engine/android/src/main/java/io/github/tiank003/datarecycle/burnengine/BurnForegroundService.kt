@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.PowerManager
+import io.github.tiank003.datarecycle.burnengine.core.NotificationPace
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
 import io.github.tiank003.datarecycle.burnengine.core.RunEnd
@@ -18,7 +19,9 @@ class BurnForegroundService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    startForeground(BurnNotification.ID, BurnNotification.build(this, BurnController.currentStatus(this)))
+    val status = BurnController.currentStatus(this)
+    startForeground(BurnNotification.ID, BurnNotification.build(this, status))
+    val pace = NotificationPace(status)
     val notifications = getSystemService(NotificationManager::class.java)!!
     val end = RunEnd().also { ends.add(it) }
     // Unlike a job, a foreground service does not keep the phone awake by itself.
@@ -28,7 +31,7 @@ class BurnForegroundService : Service() {
       wakeLock.acquire()
       try {
         BurnController.execute(applicationContext, end) {
-          notifications.notify(BurnNotification.ID, BurnNotification.build(this, it))
+          if (pace.isDue(it)) notifications.notify(BurnNotification.ID, BurnNotification.build(this, it))
         }
       } finally {
         wakeLock.release()

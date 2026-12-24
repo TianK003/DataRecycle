@@ -5,7 +5,14 @@ import { formatBytes } from '../domain/units';
 import { colors } from '../theme';
 import { Button } from './Controls';
 
-type Props = { network: NetworkKind; bytes: number; onConfirm: () => void; onCancel: () => void };
+type Props = {
+  network: NetworkKind;
+  bytes: number;
+  /** One more thing to know before agreeing. */
+  note: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
 
 const WARNINGS: Record<NetworkKind, string> = {
   mobile: "It comes off your mobile plan and you can't get it back. Going over your plan may cost money.",
@@ -13,7 +20,7 @@ const WARNINGS: Record<NetworkKind, string> = {
 };
 
 /** Asked before every new run, so that nobody uses up their data by accident. */
-export function ConfirmSheet({ network, bytes, onConfirm, onCancel }: Props) {
+export function ConfirmSheet({ network, bytes, note, onConfirm, onCancel }: Props) {
   const amount = formatBytes(bytes);
   return (
     <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
@@ -25,6 +32,7 @@ export function ConfirmSheet({ network, bytes, onConfirm, onCancel }: Props) {
           <Text style={styles.text}>
             Loop downloads {amount} and throws it all away. {WARNINGS[network]}
           </Text>
+          {note && <Text style={styles.text}>{note}</Text>}
           <Button label={`Yes, use ${amount}`} network={network} onPress={onConfirm} />
           <Button label="Not now" kind="plain" onPress={onCancel} />
         </ScrollView>

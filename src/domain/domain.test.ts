@@ -1,5 +1,5 @@
 import { describeReason, funFact } from './messages';
-import { makePlan } from './plan';
+import { makePlan, speedLimit } from './plan';
 import { DEFAULT_SETTINGS, isValidSourceUrl, parseSettings } from './settings';
 import { formatBytes, formatDuration, formatSpeed, mbpsToBytesPerSecond } from './units';
 
@@ -31,6 +31,13 @@ describe('makePlan', () => {
       .toBe(mbpsToBytesPerSecond(25));
     expect(makePlan({ ...DEFAULT_SETTINGS, maxMbps: 100, sharePercent: 50 }, measured, 0).limitBytesPerSecond)
       .toBe(mbpsToBytesPerSecond(50));
+  });
+
+  it('can only leave a share free once the speed is known', () => {
+    const settings = { ...DEFAULT_SETTINGS, maxMbps: 80, sharePercent: 50 };
+    expect(speedLimit(settings, measured)).toBe(mbpsToBytesPerSecond(50));
+    expect(speedLimit(settings, null)).toBe(mbpsToBytesPerSecond(80));
+    expect(speedLimit({ ...DEFAULT_SETTINGS, sharePercent: 50 }, null)).toBeNull();
   });
 
   it('does not expect more than the measured speed', () => {

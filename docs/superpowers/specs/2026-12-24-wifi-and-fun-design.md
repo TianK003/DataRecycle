@@ -20,8 +20,10 @@ need later.
   Speed tests count towards data and time, but not as runs. Continuing a run does not count as a new one.
 - **Phone restart.** The unfinished run is forgotten and all settings except the source link go back to their defaults.
   Statistics are kept. Closing the app, an app update or Android ending the service does not reset anything.
-- **Speed test.** Loop races a go-kart.
-- **Eating.** Data rain, varied: drizzle, downpour, big chunks and rain from the sides, with pauses to gulp.
+- **Speed test.** Loop races a go-kart. **Skip the test** goes straight to the question. The top speed still applies, but
+  a share of the connection cannot be left free without knowing its speed, and the question says so.
+- **Eating.** Data rain, varied: drizzle, downpour, big chunks and rain from the sides, with a big bite now and
+  then. Showers overlap and Loop never holds still: on the phone, pauses looked like the app was stuck.
 - **Confetti.** Two cannons fire from the bottom corners of the screen, twice. Poking a full Loop fires them again.
 
 With "Remove animations" on, Loop and the kart stay still and nothing flies around.

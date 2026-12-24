@@ -410,3 +410,35 @@ it('races while the speed is measured', async () => {
   await press('Check speed');
   expect(screen.getByTestId('race')).toBeTruthy();
 });
+
+it('can skip the speed test, but not the question', async () => {
+  engine.loadSettings.mockReturnValue(JSON.stringify({ sourceUrl: LINK, targetGb: 20, maxMbps: 10 }));
+  await render(<App />);
+  await press('Skip the test');
+  expect(engine.start).not.toHaveBeenCalled();
+  expect(screen.getByText('Really use 20.0 GB of mobile data?')).toBeTruthy();
+  expect(screen.queryByText(/of your connection free/)).toBeNull();
+  await press('Yes, use 20.0 GB');
+  expect(engine.measureSpeed).not.toHaveBeenCalled();
+  expect(engine.start).toHaveBeenCalledWith({
+    sourceUrl: LINK,
+    targetBytes: 20_000_000_000,
+    maxBytesPerSecond: 1_250_000,
+    connections: 4,
+    initialBytes: 0,
+    network: 'mobile',
+  });
+});
+
+it('says that a share cannot be left free without a speed test', async () => {
+  await render(<App />);
+  await press('Skip the test');
+  expect(screen.getByText(/cannot leave 50% of your connection free/)).toBeTruthy();
+  await press('Not now');
+
+  // With a test it can, so there is nothing to warn about or to skip.
+  await press('Check speed');
+  expect(screen.queryByRole('button', { name: 'Skip the test' })).toBeNull();
+  await press('Use 50.0 GB');
+  expect(screen.queryByText(/of your connection free/)).toBeNull();
+});

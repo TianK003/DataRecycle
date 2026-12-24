@@ -12,7 +12,7 @@ import { NetworkSwitch } from '../components/NetworkSwitch';
 import { Ring } from '../components/Ring';
 import { describeReason, funFact, headline, NETWORK_NAMES } from '../domain/messages';
 import { isValidSourceUrl, type Settings } from '../domain/settings';
-import { formatBytes, formatDuration, formatSpeed } from '../domain/units';
+import { formatBytes, formatDuration, formatSpeed, gbToBytes } from '../domain/units';
 import type { useBurn } from '../hooks/useBurn';
 import { colors } from '../theme';
 
@@ -126,10 +126,15 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
       </ScrollView>
       {/* A poke fires the cannons again. */}
       {phase === 'done' && <Confetti key={pokes} />}
-      {confirming && plan && (
+      {confirming && (
         <ConfirmSheet
           network={network}
-          bytes={plan.targetBytes}
+          bytes={gbToBytes(settings.targetGb)}
+          note={
+            speed || settings.sharePercent === 100
+              ? null
+              : `Without a speed test, Loop cannot leave ${100 - settings.sharePercent}% of your connection free.`
+          }
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
             setConfirming(false);
@@ -203,6 +208,14 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
           onPress={measure}
           disabled={measuring || starting}
         />
+        {!plan && (
+          <Button
+            label="Skip the test"
+            kind="plain"
+            onPress={() => setConfirming(true)}
+            disabled={measuring || starting}
+          />
+        )}
         {links}
       </>
     );

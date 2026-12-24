@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
 import BurnEngine, { type BurnStatus, type NetworkKind } from '../../modules/burn-engine';
 import { describeReason, describeTestError } from '../domain/messages';
-import { makePlan, type Plan } from '../domain/plan';
+import { makePlan, type Plan, speedLimit } from '../domain/plan';
 import type { Settings } from '../domain/settings';
 import { gbToBytes } from '../domain/units';
 
@@ -79,13 +79,13 @@ export function useBurn(settings: Settings) {
     }
   }
 
+  /** Works without a speed test too. */
   const start = () =>
     launch(() => {
-      if (!plan) return;
       BurnEngine.start({
         sourceUrl: settings.sourceUrl,
-        targetBytes: plan.targetBytes,
-        maxBytesPerSecond: plan.limitBytesPerSecond,
+        targetBytes: gbToBytes(settings.targetGb),
+        maxBytesPerSecond: speedLimit(settings, speed?.bytesPerSecond ?? null),
         connections: CONNECTIONS,
         initialBytes: testBytes,
         network: settings.network,

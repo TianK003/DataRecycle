@@ -28,22 +28,23 @@ the carrier counts the data.
 
 ## On a phone
 
-Phone model and Android version: to be filled in.
+2026-12-24, Samsung Galaxy S24 Ultra (SM-S928B/DS), Android 17, test build of 209f95a. Tested by the owner; empty rows were
+not reported.
 
 | # | Test | Expected | Result |
 |---|---|---|---|
 | 1 | Open the app for the first time | Loop bounces and asks for a source | |
 | 2 | Paste a normal website link and check speed | "That link is not a DataRecycle source" | |
-| 3 | Paste the real link with Wi-Fi on, check speed | A speed and time estimate. Android's data usage screen shows mobile use, not Wi-Fi | |
-| 4 | Use 1 GB with the app open | Reaches 1.0 GB, then confetti. Android's own count is within 5% | |
-| 5 | Set the top speed to 10 Mbps and start | Speed settles near 10 Mbps | |
+| 3 | Paste the real link with Wi-Fi on, check speed | A speed and time estimate. Android's data usage screen shows mobile use, not Wi-Fi | Pass. Only mobile data was used |
+| 4 | Use 1 GB with the app open | Reaches 1.0 GB, then confetti. Android's own count is within 5% | Pass |
+| 5 | Set the top speed to 10 Mbps and start | Speed settles near 10 Mbps | Pass |
 | 6 | Start, then lock the phone for 10 minutes | Still running, notification up to date, Loop chews in it | |
-| 7 | Turn mobile data off, then on | Waits, then carries on by itself | |
-| 8 | Start, then swipe the app away | Carries on, or can be carried on after reopening | |
-| 9 | Start, restart the phone, open the app | Offers "Carry on" at the right amount | |
-| 10 | Stop, then carry on | Continues from the same amount with the same speed limit | |
+| 7 | Turn mobile data off, then on | Waits, then carries on by itself | Pass |
+| 8 | Start, then swipe the app away | Carries on, or can be carried on after reopening | Pass |
+| 9 | Start, restart the phone, open the app | Offers "Carry on" at the right amount | Works, but the owner wants a restart to reset the run instead |
+| 10 | Stop, then carry on | Continues from the same amount with the same speed limit | Pass |
 | 11 | Turn on "Remove animations" in Android | Loop stays still in the app and the notification, no particles | |
 | 12 | Expand and collapse the notification in light and dark mode, with large text | Readable, Loop is not cut off | |
-| 13 | Let a run finish with the app closed | A second notification shows Loop with confetti. Tapping it opens the app | |
-| 14 | Run a large target (20 GB or more) | Finishes. Note the time, heat and any pauses | |
-| 15 | Start with a VPN on | Runs, or fails with a clear reason | |
+| 13 | Let a run finish with the app closed | A second notification shows Loop with confetti. Tapping it opens the app | Pass |
+| 14 | Run a large target (20 GB or more) | Finishes. Note the time, heat and any pauses | Not run yet |
+| 15 | Start with a VPN on | Runs, or fails with a clear reason | Not run yet |

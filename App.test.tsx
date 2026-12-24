@@ -26,6 +26,7 @@ const LINK = 'https://source.example/?key=abc';
 let emit: (status: BurnStatus) => void;
 
 beforeEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
   jest.clearAllMocks();
   engine.getStatus.mockReturnValue(IDLE);
@@ -262,4 +263,50 @@ it('shows a new run without waiting for its first report', async () => {
   await press('Check speed');
   await press('Use 50.0 GB');
   expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+});
+
+it.each(['running', 'idle'] as const)('answers a poke while %s, for a few seconds', async (phase) => {
+  jest.useFakeTimers();
+  engine.getStatus.mockReturnValue(phase === 'idle' ? IDLE : RUNNING);
+  await render(<App />);
+  const loop = phase === 'idle' ? 'Loop looks hungry' : 'Loop is munching data';
+  await press(loop);
+  await act(() => jest.advanceTimersByTime(2000));
+  expect(screen.getByText('Boop!')).toBeTruthy();
+  // Another poke starts the wait again.
+  await press(loop);
+  await act(() => jest.advanceTimersByTime(2000));
+  expect(screen.getByText('That tickles!')).toBeTruthy();
+  await act(() => jest.advanceTimersByTime(1000));
+  expect(screen.queryByText('That tickles!')).toBeNull();
+});
+
+it('drops the answer to a poke when the phase changes', async () => {
+  await render(<App />);
+  await act(() => emit(RUNNING));
+  await press('Loop is munching data');
+  await act(() => emit({ ...RUNNING, phase: 'done', usedBytes: 50e9 }));
+  expect(screen.queryByText('Boop!')).toBeNull();
+  await act(() => emit(RUNNING));
+  expect(screen.queryByText('Boop!')).toBeNull();
+});
+
+it('tells screen readers about changes, but not about the counting', async () => {
+  await render(<App />);
+  const live = (text: string | RegExp) => {
+    for (let node = screen.getByText(text) as ReturnType<typeof screen.getByText> | null; node; node = node.parent) {
+      if (node.props.accessibilityLiveRegion) return node.props.accessibilityLiveRegion;
+    }
+    return undefined;
+  };
+  expect(live('Loop is hungry')).toBe('polite');
+  await press('Check speed');
+  expect(live('2 h 13 min')).toBe('polite');
+
+  engine.measureSpeed.mockRejectedValue({ code: 'source_rejected' });
+  await press('Check again');
+  expect(live(/refused the link/)).toBe('polite');
+
+  await act(() => emit(RUNNING));
+  expect(live('25.0 GB of 50.0 GB')).toBeUndefined();
 });

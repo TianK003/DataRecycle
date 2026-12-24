@@ -22,6 +22,7 @@ const MOODS: Record<BurnStatus['phase'], Mood> = {
 };
 
 const QUIPS = ['Boop!', 'That tickles!', 'Got any gigabytes?', 'I run on leftovers.', 'Mmm, packets.'];
+const QUIP_MS = 3000;
 
 type Props = {
   settings: Settings;
@@ -33,7 +34,10 @@ type Props = {
 export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
   const { status, plan, speed, testBytes, measuring, starting, error, measure, start, resume, stop, discard } = burn;
   const [pokes, setPokes] = useState(0);
+  /** The phase Loop was last poked in, for as long as the answer shows. */
+  const [pokedIn, setPokedIn] = useState<BurnStatus['phase'] | null>(null);
   const { phase, usedBytes, targetBytes, bytesPerSecond } = status;
+  if (pokedIn !== null && pokedIn !== phase) setPokedIn(null);
   const active = phase === 'running' || phase === 'waiting';
   const progress = targetBytes > 0 ? usedBytes / targetBytes : 0;
   const fact = funFact(usedBytes);
@@ -42,14 +46,20 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
     if (phase === 'done') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   }, [phase]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setPokedIn(null), QUIP_MS);
+    return () => clearTimeout(timer);
+  }, [pokes]);
+
   function poke() {
     void Haptics.selectionAsync();
     setPokes(pokes + 1);
+    setPokedIn(phase);
   }
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.headline} accessibilityRole="header">
+      <Text style={styles.headline} accessibilityRole="header" accessibilityLiveRegion="polite">
         {measuring ? 'Having a taste...' : headline(status)}
       </Text>
 
@@ -60,7 +70,7 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
         {(phase === 'running' || measuring) && <Particles kind="crumbs" />}
         {phase === 'done' && <Particles kind="confetti" />}
       </View>
-      {pokes > 0 && !active && <Text style={styles.detail}>{QUIPS[(pokes - 1) % QUIPS.length]}</Text>}
+      {pokedIn === phase && <Text style={styles.detail}>{QUIPS[(pokes - 1) % QUIPS.length]}</Text>}
 
       {phase !== 'idle' && (
         <View style={styles.card}>
@@ -77,23 +87,25 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
         </View>
       )}
 
-      {phase === 'idle' && plan && speed && (
-        <View style={styles.card}>
-          <Text style={styles.big}>{formatDuration(plan.seconds)}</Text>
-          <Text style={styles.detail}>
-            to use {formatBytes(plan.targetBytes)} at {formatSpeed(plan.expectedBytesPerSecond)}
-          </Text>
-          <Text style={styles.detail}>
-            Measured {formatSpeed(speed.bytesPerSecond)}. Testing used {formatBytes(testBytes)}, which counts towards
-            your target.
-          </Text>
-          {plan.meetsDeadline === false && (
-            <Text style={styles.warning}>That is longer than your {settings.deadlineHours} h deadline.</Text>
-          )}
-        </View>
-      )}
-
-      {error && <Text style={styles.warning}>{error}</Text>}
+      {/* Always mounted: screen readers are more likely to announce what appears inside a live region. */}
+      <View style={styles.news} accessibilityLiveRegion="polite">
+        {phase === 'idle' && plan && speed && (
+          <View style={styles.card}>
+            <Text style={styles.big}>{formatDuration(plan.seconds)}</Text>
+            <Text style={styles.detail}>
+              to use {formatBytes(plan.targetBytes)} at {formatSpeed(plan.expectedBytesPerSecond)}
+            </Text>
+            <Text style={styles.detail}>
+              Measured {formatSpeed(speed.bytesPerSecond)}. Testing used {formatBytes(testBytes)}, which counts towards
+              your target.
+            </Text>
+            {plan.meetsDeadline === false && (
+              <Text style={styles.warning}>That is longer than your {settings.deadlineHours} h deadline.</Text>
+            )}
+          </View>
+        )}
+        {error && <Text style={styles.warning}>{error}</Text>}
+      </View>
 
       <View style={styles.actions}>{renderActions()}</View>
     </ScrollView>
@@ -148,5 +160,6 @@ const styles = StyleSheet.create({
   big: { fontSize: 26, fontWeight: '800', color: colors.ink, textAlign: 'center' },
   detail: { fontSize: 16, color: colors.muted, textAlign: 'center' },
   warning: { fontSize: 16, fontWeight: '600', color: '#B3261E', textAlign: 'center' },
+  news: { alignSelf: 'stretch', gap: 20 },
   actions: { alignSelf: 'stretch', gap: 8 },
 });

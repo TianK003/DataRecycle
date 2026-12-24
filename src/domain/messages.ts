@@ -15,6 +15,16 @@ const REASONS: Record<Reason, string> = {
 export const describeReason = (reason: string | null): string =>
   REASONS[reason as Reason] ?? 'Something went wrong. Try again.';
 
+/** A speed test that fails has ended, so nothing is waiting or will carry on by itself. */
+const TEST_ERRORS: Partial<Record<Reason, string>> = {
+  no_mobile_data: 'No mobile data. Turn it on, then check again. Roaming is never used.',
+  too_hot: 'Your phone is too hot to check the speed. Let it cool, then check again.',
+  battery_low: 'Battery is below 15%. Plug in, then check again.',
+};
+
+export const describeTestError = (reason: string | null): string =>
+  TEST_ERRORS[reason as Reason] ?? describeReason(reason);
+
 export function headline(status: BurnStatus): string {
   switch (status.phase) {
     case 'idle':

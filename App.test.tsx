@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 import App from './App';
 import BurnEngine, { type BurnStatus } from './modules/burn-engine';
 
@@ -25,6 +26,7 @@ const LINK = 'https://source.example/?key=abc';
 let emit: (status: BurnStatus) => void;
 
 beforeEach(() => {
+  jest.restoreAllMocks();
   jest.clearAllMocks();
   engine.getStatus.mockReturnValue(IDLE);
   engine.addListener.mockImplementation((_event, listener) => {
@@ -132,4 +134,132 @@ it('asks for a source instead of carrying on without a valid link', async () => 
   expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
   await press('Add a source');
   expect(screen.getByLabelText('Source link')).toBeTruthy();
+});
+
+const RUNNING: BurnStatus = {
+  phase: 'running', usedBytes: 25e9, targetBytes: 50e9, bytesPerSecond: 12_500_000, reason: null,
+};
+const OTHER_LINK = 'https://other.example/?key=def';
+
+async function changeLink(link: string) {
+  await press('Settings');
+  await fireEvent.changeText(screen.getByLabelText('Source link'), link);
+  await press('Done');
+}
+
+it('checks again and counts every test towards the target', async () => {
+  await render(<App />);
+  await press('Check speed');
+  engine.measureSpeed.mockResolvedValue({ bytesPerSecond: 2_500_000, usedBytes: 50_000_000 });
+  await press('Check again');
+  await press('Use 50.0 GB');
+  expect(engine.start).toHaveBeenCalledWith(
+    expect.objectContaining({ maxBytesPerSecond: 1_250_000, initialBytes: 150_000_000 }),
+  );
+  // The next run starts with a fresh test.
+  expect(screen.getByRole('button', { name: 'Check speed' })).toBeTruthy();
+});
+
+it('forgets the measured speed, but not the data used, when the link changes', async () => {
+  await render(<App />);
+  await press('Check speed');
+  await changeLink(OTHER_LINK);
+  expect(screen.queryByRole('button', { name: 'Use 50.0 GB' })).toBeNull();
+
+  await press('Check speed');
+  expect(engine.measureSpeed).toHaveBeenLastCalledWith(OTHER_LINK, 50_000_000_000);
+  await press('Use 50.0 GB');
+  expect(engine.start).toHaveBeenCalledWith(
+    expect.objectContaining({ sourceUrl: OTHER_LINK, initialBytes: 200_000_000 }),
+  );
+});
+
+it('forgets the data used by tests when a run is discarded', async () => {
+  await render(<App />);
+  await press('Check speed');
+  await act(() => emit({ ...RUNNING, phase: 'done', usedBytes: 50e9, bytesPerSecond: 0 }));
+  await press('Feed Loop again');
+  await act(() => emit(IDLE));
+  await press('Check speed');
+  await press('Use 50.0 GB');
+  expect(engine.start).toHaveBeenCalledWith(expect.objectContaining({ initialBytes: 100_000_000 }));
+});
+
+it('copes when the tests alone reach the target', async () => {
+  engine.loadSettings.mockReturnValue(JSON.stringify({ sourceUrl: LINK, targetGb: 1 }));
+  engine.measureSpeed.mockResolvedValue({ bytesPerSecond: 12_500_000, usedBytes: 600_000_000 });
+  await render(<App />);
+  await press('Check speed');
+  await press('Check again');
+  expect(screen.getByText('under a minute')).toBeTruthy();
+  await press('Use 1.0 GB');
+  expect(engine.start).toHaveBeenCalledWith(expect.objectContaining({ initialBytes: 1_200_000_000 }));
+});
+
+it('cannot start while the speed is being checked again', async () => {
+  await render(<App />);
+  await press('Check speed');
+  engine.measureSpeed.mockReturnValue(new Promise(() => {}));
+  await press('Check again');
+  expect(screen.getByRole('button', { name: 'Use 50.0 GB' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Checking speed...' })).toBeDisabled();
+});
+
+it('clears the error when settings are opened', async () => {
+  engine.measureSpeed.mockRejectedValue({ code: 'source_rejected' });
+  await render(<App />);
+  await press('Check speed');
+  await changeLink(OTHER_LINK);
+  expect(screen.queryByText(/refused the link/)).toBeNull();
+});
+
+it.each([
+  ['no_mobile_data', 'No mobile data. Turn it on, then check again. Roaming is never used.'],
+  ['too_hot', 'Your phone is too hot to check the speed. Let it cool, then check again.'],
+  ['battery_low', 'Battery is below 15%. Plug in, then check again.'],
+  ['source_unreachable', 'Could not reach the source. Try again in a while.'],
+])('words a %s speed test failure as a test, not a run', async (code, message) => {
+  engine.measureSpeed.mockRejectedValue({ code });
+  await render(<App />);
+  await press('Check speed');
+  expect(screen.getByText(message)).toBeTruthy();
+});
+
+/** Makes the app see Android 13, which asks before showing notifications. */
+function onAndroid13(answer: Promise<never> | Promise<'granted'>) {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest.spyOn(Platform, 'Version', 'get').mockReturnValue(33);
+  return jest.spyOn(PermissionsAndroid, 'request').mockReturnValue(answer);
+}
+
+it.each(['start', 'resume'] as const)('can %s only once while asking about notifications', async (action) => {
+  let grant!: (value: 'granted') => void;
+  onAndroid13(new Promise<'granted'>((resolve) => (grant = resolve)));
+  if (action === 'resume') engine.getStatus.mockReturnValue(FAILED);
+  await render(<App />);
+  if (action === 'start') await press('Check speed');
+  const name = action === 'start' ? 'Use 50.0 GB' : 'Carry on';
+  await press(name);
+  expect(screen.getByRole('button', { name })).toBeDisabled();
+  await press(name);
+  await act(async () => grant('granted'));
+  expect(engine[action]).toHaveBeenCalledTimes(1);
+  // Ready for the next run.
+  if (action === 'resume') expect(screen.getByRole('button', { name })).toBeEnabled();
+});
+
+it('starts even if asking about notifications fails', async () => {
+  onAndroid13(Promise.reject(new Error('No activity')));
+  await render(<App />);
+  await press('Check speed');
+  await press('Use 50.0 GB');
+  expect(engine.start).toHaveBeenCalled();
+});
+
+it('shows a new run without waiting for its first report', async () => {
+  engine.start.mockImplementation(() => engine.getStatus.mockReturnValue({ ...RUNNING, usedBytes: 100e6 }));
+  await render(<App />);
+  await press('Check speed');
+  await press('Use 50.0 GB');
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
 });

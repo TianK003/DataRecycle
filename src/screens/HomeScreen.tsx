@@ -31,7 +31,7 @@ type Props = {
 };
 
 export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
-  const { status, plan, speed, measuring, error, measure, start, resume, stop, discard } = burn;
+  const { status, plan, speed, testBytes, measuring, starting, error, measure, start, resume, stop, discard } = burn;
   const [pokes, setPokes] = useState(0);
   const { phase, usedBytes, targetBytes, bytesPerSecond } = status;
   const active = phase === 'running' || phase === 'waiting';
@@ -84,8 +84,8 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
             to use {formatBytes(plan.targetBytes)} at {formatSpeed(plan.expectedBytesPerSecond)}
           </Text>
           <Text style={styles.detail}>
-            Measured {formatSpeed(speed.bytesPerSecond)}. The test used {formatBytes(speed.usedBytes)}, which counts
-            towards your target.
+            Measured {formatSpeed(speed.bytesPerSecond)}. Testing used {formatBytes(testBytes)}, which counts towards
+            your target.
           </Text>
           {plan.meetsDeadline === false && (
             <Text style={styles.warning}>That is longer than your {settings.deadlineHours} h deadline.</Text>
@@ -107,7 +107,7 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
       return (
         <>
           {hasSource ? (
-            <Button label="Carry on" onPress={resume} />
+            <Button label="Carry on" onPress={resume} disabled={starting} />
           ) : (
             <Button label="Add a source" onPress={onOpenSettings} />
           )}
@@ -126,11 +126,15 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
     }
     return (
       <>
-        {plan ? (
-          <Button label={`Use ${formatBytes(plan.targetBytes)}`} onPress={start} />
-        ) : (
-          <Button label={measuring ? 'Checking speed...' : 'Check speed'} onPress={measure} disabled={measuring} />
+        {plan && (
+          <Button label={`Use ${formatBytes(plan.targetBytes)}`} onPress={start} disabled={measuring || starting} />
         )}
+        <Button
+          label={measuring ? 'Checking speed...' : plan ? 'Check again' : 'Check speed'}
+          kind={plan ? 'plain' : 'primary'}
+          onPress={measure}
+          disabled={measuring || starting}
+        />
         <Button label="Settings" kind="plain" onPress={onOpenSettings} disabled={measuring} />
       </>
     );

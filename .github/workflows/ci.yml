@@ -40,9 +40,6 @@ jobs:
     needs: [app, engine]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -59,20 +56,32 @@ jobs:
       - name: Build the APK
         working-directory: android
         run: bash ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
-      - run: mkdir -p out && cp android/app/build/outputs/apk/release/app-release.apk out/DataRecycle.apk
-      # Without the secrets the APK keeps the public debug signature, which is fine for testing only.
+      - run: mkdir -p out && cp android/app/build/outputs/apk/release/app-release.apk out/DataRecycle-test.apk
+      # Without the secrets the APK keeps the public debug signature and its test name.
       - name: Sign with the project key
-        if: env.KEYSTORE_BASE64 != ''
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "A signing secret is missing, so this APK is for testing only."
+            echo "name=DataRecycle-test" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$apksigner" sign \
             --ks "$RUNNER_TEMP/release.jks" --ks-key-alias datarecycle \
-            --ks-pass env:KEYSTORE_PASSWORD out/DataRecycle.apk
-          rm "$RUNNER_TEMP/release.jks"
+            --ks-pass env:KEYSTORE_PASSWORD out/DataRecycle-test.apk
+          "$apksigner" verify --print-certs out/DataRecycle-test.apk
+          mv out/DataRecycle-test.apk out/DataRecycle.apk
+          echo "name=DataRecycle" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: DataRecycle
-          path: out/DataRecycle.apk
+          name: ${{ steps.sign.outputs.name }}
+          path: out/${{ steps.sign.outputs.name }}.apk
 
   source:
     runs-on: ubuntu-24.04

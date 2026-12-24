@@ -1,8 +1,11 @@
 # DataRecycle
 
-An Android app that uses up leftover mobile data. Pick an amount, check your speed, and Loop eats it.
+An Android app that uses up leftover mobile data, or Wi-Fi. Pick an amount, check your speed, and Loop eats it.
 
-- Uses mobile data only, even when Wi-Fi is connected, and never while roaming
+- Uses only the network you pick, even when the phone is connected to both, and never switches by itself
+- Never uses roaming, phone hotspots or other metered Wi-Fi
+- Asks before every run, and keeps count of everything Loop has eaten
+- Forgets an unfinished run and your settings, except the source link, when the phone restarts
 - Estimates how long the target will take before you start
 - Lets you cap the speed or leave a share of your connection free
 - Pauses when the phone is hot (Android 10 or newer) and stops when the battery drops below 15%

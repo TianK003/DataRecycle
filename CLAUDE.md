@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-DataRecycle is an Android app that uses up a chosen amount of mobile data. The local folder may still be called `DataWaste`, the project's first name.
+DataRecycle is an Android app that uses up a chosen amount of mobile data or Wi-Fi. The local folder may still be called `DataWaste`, the project's first name.
 
 ## Commands
 
@@ -22,6 +22,8 @@ emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local bui
 ## Product decisions
 
 - v1 is **Burn mode**: use up to 100 GB as fast as the user allows, from a source they host. For the user and friends, installed directly from GitHub.
+- A run uses the network picked on the home screen and never the other one. Roaming and metered Wi-Fi, such as phone hotspots, are refused. Every new run is confirmed first.
+- A phone restart clears the unfinished run and all settings except the source link. Statistics stay.
 - **Give mode** comes after v1: spend data slowly on a good cause. Keep the engine's `TrafficSource` interface suitable for it.
 - The licence is PolyForm Noncommercial 1.0.0: commercial use needs the user's permission. F-Droid will not accept it, so the user must decide on a free licence before publishing there. Do not change it without asking.
 - Then publish on F-Droid as open source. iOS is not planned.
@@ -38,6 +40,8 @@ emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local bui
 Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen and the saved run. The notification follows about every 3 seconds, because each update restarts its animation. The UI keeps no run state of its own.
 
 `core/` inside the engine is plain Kotlin with no Android imports, so `core-tests/` can test it on a normal JVM.
+
+The engine keeps the statistics, so they stay right while the app is closed. Loop is drawn twice: in `Mascot.tsx` for the app and by `scripts/render-assets.mjs` for the notification. Keep the two alike.
 
 ## Constraints
 

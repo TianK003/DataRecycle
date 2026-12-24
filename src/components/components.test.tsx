@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { Button, ChoiceRow } from './Controls';
 import { Mascot, type Mood } from './Mascot';
-import { Particles } from './Particles';
+import { makePieces, Particles } from './Particles';
 import { Ring } from './Ring';
 
 afterEach(() => jest.restoreAllMocks());
@@ -44,6 +44,10 @@ it('hides decoration when animations are turned off', async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   await render(<Particles kind="confetti" />);
   expect(screen.queryByTestId('confetti')).toBeNull();
+});
+
+it.each([8, 28])('spreads %i particles over as many places', (count) => {
+  expect(new Set(makePieces(count, 340).map((piece) => piece.x)).size).toBe(count);
 });
 
 const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad'];

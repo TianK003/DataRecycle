@@ -39,6 +39,17 @@ class SpeedTestTest {
   }
 
   @Test
+  fun `the first wait for mobile data is part of the test's time`() {
+    val source = TrafficSource { _, _ -> error("should not run") }
+    val started = System.nanoTime()
+    val error = assertFailsWith<SpeedTestException> {
+      SpeedTest(config, source, { Permit.Wait(Reason.NO_MOBILE_DATA) }, durationMillis = 2_000, tickMillis = 10).run()
+    }
+    assertEquals(Reason.NO_MOBILE_DATA, error.reason)
+    assertTrue((System.nanoTime() - started) / 1e9 < 3.0)
+  }
+
+  @Test
   fun `reports a refused source`() {
     val source = TrafficSource { _, _ -> throw SourceRefusedException(Reason.NOT_A_SOURCE) }
     val error = assertFailsWith<SpeedTestException> { SpeedTest(config, source, { Permit.Go }).run() }

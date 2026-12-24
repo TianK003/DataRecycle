@@ -13,6 +13,8 @@ class UsageMeter(
   private val payload = AtomicLong()
   private val systemStart = systemCounter()
 
+  @Volatile private var systemDelta = 0L
+
   fun add(bytes: Int) {
     payload.addAndGet(bytes.toLong())
   }
@@ -20,9 +22,13 @@ class UsageMeter(
   /** Bytes read by this run only. Steadier than [total], so use it for measuring speed. */
   fun payloadBytes(): Long = payload.get()
 
+  /** Asks the system for its count, which is slow. Use [quickTotal] on every read. */
   fun total(): Long {
     val now = systemCounter()
-    val systemDelta = if (systemStart != null && now != null) now - systemStart else 0
-    return initialBytes + maxOf(payload.get(), systemDelta)
+    if (systemStart != null && now != null) systemDelta = now - systemStart
+    return quickTotal()
   }
+
+  /** Like [total], but with the system count from the last call to [total]. */
+  fun quickTotal(): Long = initialBytes + maxOf(payload.get(), systemDelta)
 }

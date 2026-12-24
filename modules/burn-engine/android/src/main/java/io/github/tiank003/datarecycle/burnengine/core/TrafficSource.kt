@@ -3,6 +3,7 @@ package io.github.tiank003.datarecycle.burnengine.core
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /** Opens a connection over mobile data, or returns null when there is no mobile network. */
 fun interface Connector {
@@ -19,6 +20,9 @@ fun interface TrafficSource {
   /** Moves one batch of data, calling [onBytes] as it goes, until finished or [shouldStop]. */
   @Throws(IOException::class, SourceRefusedException::class)
   fun transfer(shouldStop: () -> Boolean, onBytes: (Int) -> Unit)
+
+  /** Called when the run ends, to make transfers that are still waiting for data return. Optional. */
+  fun cancel() {}
 }
 
 /** Downloads the source link once and throws the data away. */
@@ -26,9 +30,13 @@ class DownloadSource(
   private val url: URL,
   private val connector: Connector,
 ) : TrafficSource {
+  private val connections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
   override fun transfer(shouldStop: () -> Boolean, onBytes: (Int) -> Unit) {
     val connection = connector.open(url) ?: throw NoNetworkException()
+    connections.add(connection)
     try {
+      if (shouldStop()) return
       connection.connectTimeout = 15_000
       connection.readTimeout = 15_000
       connection.instanceFollowRedirects = false
@@ -47,7 +55,10 @@ class DownloadSource(
         }
       }
     } finally {
+      connections.remove(connection)
       connection.disconnect()
     }
   }
+
+  override fun cancel() = connections.forEach { it.disconnect() }
 }

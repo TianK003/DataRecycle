@@ -9,7 +9,9 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import io.github.tiank003.datarecycle.burnengine.core.BurnConfig
 import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
+import io.github.tiank003.datarecycle.burnengine.core.Reason
 import io.github.tiank003.datarecycle.burnengine.core.SpeedTestException
+import java.net.MalformedURLException
 
 class StartOptions : Record {
   @Field val sourceUrl: String = ""
@@ -53,8 +55,8 @@ class BurnEngineModule : Module() {
       )
     }
 
-    Function("resume") {
-      BurnController.resume(context)
+    Function("resume") { sourceUrl: String ->
+      BurnController.resume(context, sourceUrl)
     }
 
     Function("stop") {
@@ -69,8 +71,13 @@ class BurnEngineModule : Module() {
       try {
         val result = BurnController.measureSpeed(context, sourceUrl, maxBytes.toLong())
         mapOf("bytesPerSecond" to result.bytesPerSecond.toDouble(), "usedBytes" to result.usedBytes.toDouble())
-      } catch (e: SpeedTestException) {
-        throw CodedException(e.reason.id, "The speed test failed: ${e.reason.id}", e)
+      } catch (e: Exception) {
+        val reason = when (e) {
+          is SpeedTestException -> e.reason
+          is MalformedURLException, is IllegalArgumentException -> Reason.NOT_A_SOURCE
+          else -> Reason.SOURCE_UNREACHABLE
+        }
+        throw CodedException(reason.id, "The speed test failed: ${reason.id}", e)
       }
     }
 

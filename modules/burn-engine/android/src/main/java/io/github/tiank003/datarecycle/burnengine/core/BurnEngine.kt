@@ -1,8 +1,6 @@
 package io.github.tiank003.datarecycle.burnengine.core
 
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** Runs a [TrafficSource] on several threads until the target is reached or something ends it. */
@@ -15,30 +13,42 @@ class BurnEngine(
   private val tickMillis: Long = 500,
   private val maxFailures: Int = 10,
   private val backoffMillis: (Int) -> Long = { failures -> minOf(30_000L, 1_000L shl minOf(failures, 5)) },
+  private val end: RunEnd = RunEnd(),
 ) {
   private val limiter = RateLimiter(config.maxBytesPerSecond)
-  private val end = AtomicReference<Pair<Phase, Reason?>?>(null)
-  private val failures = AtomicInteger()
 
   @Volatile private var hold: Reason? = null
   @Volatile private var noNetwork = false
 
   /** Ends the run. The first reason given wins. */
-  fun stop(reason: Reason) = finish(Phase.STOPPED, reason)
+  fun stop(reason: Reason) = end.set(Phase.STOPPED, reason)
 
   /** Blocks until the run ends and returns the final status. */
   fun run(): BurnStatus {
-    val speed = SpeedTracker()
     checkPermit()
     val workers = List(config.connections) { index ->
       thread(name = "burn-$index", isDaemon = true) { work() }
     }
-    while (end.get() == null) {
+    try {
+      watch()
+    } finally {
+      // Only counts when watching the run went wrong. Otherwise the run has ended already.
+      end.set(Phase.STOPPED, Reason.STOPPED_BY_SYSTEM)
+      endWorkers(workers)
+    }
+    val (phase, reason) = end.get()!!
+    return status(phase, meter.total(), 0, reason).also(onStatus)
+  }
+
+  /** Checks the device and the target, and reports the status, on every tick until the run ends. */
+  private fun watch() {
+    val speed = SpeedTracker()
+    while (!end.isSet) {
       checkPermit()
-      if (reachedTarget()) finish(Phase.DONE, null)
-      if (end.get() != null) break
-      val waitingFor = hold ?: if (noNetwork) Reason.NO_MOBILE_DATA else null
       val total = meter.total()
+      if (total >= config.targetBytes) end.set(Phase.DONE, null)
+      if (end.isSet) break
+      val waitingFor = hold ?: if (noNetwork) Reason.NO_MOBILE_DATA else null
       if (waitingFor == null) {
         onStatus(status(Phase.RUNNING, total, speed.sample(System.nanoTime(), meter.payloadBytes()), null))
       } else {
@@ -47,35 +57,60 @@ class BurnEngine(
       }
       pause(tickMillis)
     }
+  }
+
+  /** Waits for the workers, but not for long: one that is still stuck ends by itself and uses no more data. */
+  private fun endWorkers(workers: List<Thread>) {
     workers.forEach { it.interrupt() }
-    workers.forEach { it.join(2_000) }
-    val (phase, reason) = end.get()!!
-    return status(phase, meter.total(), 0, reason).also(onStatus)
+    // On its own thread, because closing a connection can block too.
+    thread(name = "burn-cancel", isDaemon = true) {
+      try {
+        source.cancel()
+      } catch (e: Exception) {
+        // The workers then end when their connections time out.
+      }
+    }
+    val deadline = System.nanoTime() + JOIN_MILLIS * 1_000_000
+    workers.forEach { it.join(maxOf(1, (deadline - System.nanoTime()) / 1_000_000)) }
   }
 
   private fun work() {
-    while (end.get() == null) {
+    // Failures in a row on this connection, since any connection last received bytes.
+    var failures = 0
+    var received = 0L
+    val shouldStop = { end.isSet || hold != null }
+    while (!end.isSet) {
       if (hold != null) {
         pause(tickMillis)
         continue
       }
+      val started = System.nanoTime()
+      var moved = false
       try {
-        source.transfer(shouldStop = { end.get() != null || hold != null }) { bytes ->
+        source.transfer(shouldStop) { bytes ->
+          moved = true
           meter.add(bytes)
-          failures.set(0)
           noNetwork = false
-          if (reachedTarget()) finish(Phase.DONE, null) else limiter.acquire(bytes)
+          if (meter.quickTotal() >= config.targetBytes) end.set(Phase.DONE, null) else limiter.acquire(bytes)
         }
+        if (!moved && !shouldStop()) throw IOException("The source sent no data")
+        // At most one transfer per tick, so that a source with very little to send is not flooded.
+        pause(tickMillis - (System.nanoTime() - started) / 1_000_000)
       } catch (e: SourceRefusedException) {
-        finish(Phase.FAILED, e.reason)
+        end.set(Phase.FAILED, e.reason)
       } catch (e: NoNetworkException) {
         noNetwork = true
         pause(tickMillis)
       } catch (e: InterruptedException) {
         return
-      } catch (e: IOException) {
-        val count = failures.incrementAndGet()
-        if (count >= maxFailures) finish(Phase.FAILED, Reason.SOURCE_UNREACHABLE) else pause(backoffMillis(count))
+      } catch (e: Exception) {
+        // Not only IOException: the HTTP stack can throw others, and one that escapes would crash the app.
+        noNetwork = false
+        val total = meter.payloadBytes()
+        if (total > received) failures = 0
+        received = total
+        failures++
+        if (failures >= maxFailures) end.set(Phase.FAILED, Reason.SOURCE_UNREACHABLE) else pause(backoffMillis(failures))
       }
     }
   }
@@ -84,14 +119,8 @@ class BurnEngine(
     when (val current = permit()) {
       Permit.Go -> hold = null
       is Permit.Wait -> hold = current.reason
-      is Permit.Stop -> finish(Phase.STOPPED, current.reason)
+      is Permit.Stop -> end.set(Phase.STOPPED, current.reason)
     }
-  }
-
-  private fun reachedTarget() = meter.total() >= config.targetBytes
-
-  private fun finish(phase: Phase, reason: Reason?) {
-    end.compareAndSet(null, phase to reason)
   }
 
   private fun status(phase: Phase, used: Long, speed: Long, reason: Reason?) =
@@ -99,12 +128,16 @@ class BurnEngine(
 
   private fun pause(millis: Long) {
     val until = System.nanoTime() + millis * 1_000_000
-    while (end.get() == null && System.nanoTime() < until) {
+    while (!end.isSet && System.nanoTime() < until) {
       try {
         Thread.sleep(minOf(millis, 50))
       } catch (e: InterruptedException) {
         return
       }
     }
+  }
+
+  private companion object {
+    const val JOIN_MILLIS = 1_500L
   }
 }

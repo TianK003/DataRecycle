@@ -1,5 +1,7 @@
 package io.github.tiank003.datarecycle.burnengine.core
 
+import java.util.concurrent.atomic.AtomicReference
+
 /** Response header a server must send to opt in to being used as a data source. */
 const val SOURCE_HEADER = "X-DataRecycle-Source"
 
@@ -45,6 +47,22 @@ enum class Reason(val id: String) {
   SOURCE_UNREACHABLE("source_unreachable"),
   STOPPED_BY_USER("stopped_by_user"),
   STOPPED_BY_SYSTEM("stopped_by_system"),
+}
+
+/**
+ * How a run ended. It exists before the engine does, so a stop is never lost. The first end wins.
+ * [Phase.WAITING] means that this engine ended, but that the run will be started again by itself.
+ */
+class RunEnd {
+  private val value = AtomicReference<Pair<Phase, Reason?>?>(null)
+
+  val isSet: Boolean get() = value.get() != null
+
+  fun get(): Pair<Phase, Reason?>? = value.get()
+
+  fun set(phase: Phase, reason: Reason?) {
+    value.compareAndSet(null, phase to reason)
+  }
 }
 
 data class BurnStatus(

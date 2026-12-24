@@ -18,7 +18,9 @@ import io.github.tiank003.datarecycle.burnengine.core.Reason
 import io.github.tiank003.datarecycle.burnengine.core.RunEnd
 import kotlin.concurrent.thread
 
-/** Android 14+: a user-initiated data transfer job, which has no fixed time limit. */
+/**
+ * Android 14+: a user-initiated data transfer job. Android stops it after 12 hours by default and starts it again later.
+ */
 @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class BurnJobService : JobService() {
   private var current = RunEnd()

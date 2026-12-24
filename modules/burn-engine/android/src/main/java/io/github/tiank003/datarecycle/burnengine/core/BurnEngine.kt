@@ -25,6 +25,7 @@ class BurnEngine(
 
   /** Blocks until the run ends and returns the final status. */
   fun run(): BurnStatus {
+    awaitNetwork()
     checkPermit()
     val workers = List(config.connections) { index ->
       thread(name = "burn-$index", isDaemon = true) { work() }
@@ -38,6 +39,12 @@ class BurnEngine(
     }
     val (phase, reason) = end.get()!!
     return status(phase, meter.total(), 0, reason).also(onStatus)
+  }
+
+  /** Android takes a moment to hand over the mobile network, so its absence means nothing at first. */
+  private fun awaitNetwork() {
+    val until = System.nanoTime() + NETWORK_MILLIS * 1_000_000
+    while (!end.isSet && System.nanoTime() < until && permit() == Permit.Wait(Reason.NO_MOBILE_DATA)) pause(50)
   }
 
   /** Checks the device and the target, and reports the status, on every tick until the run ends. */
@@ -139,5 +146,6 @@ class BurnEngine(
 
   private companion object {
     const val JOIN_MILLIS = 1_500L
+    const val NETWORK_MILLIS = 1_500L
   }
 }

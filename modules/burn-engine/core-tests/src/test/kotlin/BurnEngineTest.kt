@@ -122,6 +122,34 @@ class BurnEngineTest {
   }
 
   @Test
+  fun `gives the phone a moment to find mobile data before reporting that there is none`() {
+    val started = System.nanoTime()
+    val online = started + 200_000_000
+    val result = engine("/ok", 1_000_000, permit = {
+      if (System.nanoTime() < online) Permit.Wait(Reason.NO_MOBILE_DATA) else Permit.Go
+    }).run()
+    assertEquals(Phase.DONE, result.phase)
+    assertFalse(statuses.any { it.phase == Phase.WAITING }, "reported $statuses")
+    assertTrue((System.nanoTime() - started) / 1e9 < 1.0)
+  }
+
+  @Test
+  fun `still reports that there is no mobile data`() {
+    engine("/ok", 1_000_000, permit = { Permit.Wait(Reason.NO_MOBILE_DATA) }).runFor(2_000)
+    assertEquals(Phase.WAITING to Reason.NO_MOBILE_DATA, statuses.first().let { it.phase to it.reason })
+  }
+
+  @Test
+  fun `a stop ends the first wait for mobile data`() {
+    val engine = engine("/ok", 1_000_000, permit = { Permit.Wait(Reason.NO_MOBILE_DATA) })
+    val started = System.nanoTime()
+    val result = engine.runFor(200)
+    assertEquals(Phase.STOPPED to Reason.STOPPED_BY_USER, result.phase to result.reason)
+    assertTrue((System.nanoTime() - started) / 1e9 < 1.0)
+    assertEquals(listOf(result), statuses.toList())
+  }
+
+  @Test
   fun `pauses while the phone is hot`() {
     val cool = System.nanoTime() + 200_000_000
     val result = engine("/ok", 1_000_000, permit = {

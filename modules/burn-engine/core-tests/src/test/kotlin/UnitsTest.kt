@@ -1,0 +1,72 @@
+import io.github.tiank003.datarecycle.burnengine.core.BurnConfig
+import io.github.tiank003.datarecycle.burnengine.core.RateLimiter
+import io.github.tiank003.datarecycle.burnengine.core.SpeedTracker
+import io.github.tiank003.datarecycle.burnengine.core.UsageMeter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class UnitsTest {
+  private val second = 1_000_000_000L
+
+  @Test
+  fun `config rejects links that are not https`() {
+    assertFailsWith<IllegalArgumentException> { BurnConfig("http://example.org", 1, null, 1) }
+  }
+
+  @Test
+  fun `config rejects too many connections`() {
+    assertFailsWith<IllegalArgumentException> { BurnConfig("https://example.org", 1, null, 9) }
+  }
+
+  @Test
+  fun `limiter spaces reads out to match the limit`() {
+    var now = 0L
+    val limiter = RateLimiter(1_000, { now }, { now += it })
+    repeat(5) { limiter.acquire(1_000) }
+    assertEquals(4 * second, now)
+  }
+
+  @Test
+  fun `limiter does not save up unused time for a burst`() {
+    var now = 0L
+    val limiter = RateLimiter(1_000, { now }, { now += it })
+    now = 100 * second
+    limiter.acquire(1_000)
+    limiter.acquire(1_000)
+    assertEquals(101 * second, now)
+  }
+
+  @Test
+  fun `no limit never waits`() {
+    val limiter = RateLimiter(null, { 0 }, { error("should not sleep") })
+    repeat(100) { limiter.acquire(1_000_000) }
+  }
+
+  @Test
+  fun `meter uses the larger of payload and system count`() {
+    var system = 500L
+    val meter = UsageMeter(initialBytes = 10) { system }
+    meter.add(100)
+    assertEquals(110, meter.total())
+    system = 650
+    assertEquals(160, meter.total())
+  }
+
+  @Test
+  fun `meter works when the system counter is unsupported`() {
+    val meter = UsageMeter(0) { null }
+    meter.add(100)
+    assertEquals(100, meter.total())
+  }
+
+  @Test
+  fun `speed is averaged over the window and forgets old samples`() {
+    val speed = SpeedTracker(windowNanos = 2 * second)
+    assertEquals(0, speed.sample(0, 0))
+    assertEquals(1_000, speed.sample(second, 1_000))
+    speed.sample(2 * second, 2_000)
+    speed.sample(3 * second, 6_000)
+    assertEquals(4_000, speed.sample(4 * second, 10_000))
+  }
+}

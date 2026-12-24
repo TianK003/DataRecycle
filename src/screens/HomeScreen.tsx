@@ -82,13 +82,14 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
               {formatSpeed(bytesPerSecond)}, about {formatDuration((targetBytes - usedBytes) / bytesPerSecond)} left
             </Text>
           )}
-          {status.reason && <Text style={styles.detail}>{describeReason(status.reason)}</Text>}
+          {status.reason && <Text style={styles.detail}>{describeReason(status.reason, phase)}</Text>}
           {fact && <Text style={styles.detail}>{fact}</Text>}
         </View>
       )}
 
-      {/* Always mounted: screen readers are more likely to announce what appears inside a live region. */}
-      <View style={styles.news} accessibilityLiveRegion="polite">
+      {/* Always mounted: screen readers are more likely to announce what appears inside a live region.
+          Not collapsable: Android would otherwise leave out this View, and the live region with it. */}
+      <View style={styles.news} accessibilityLiveRegion="polite" collapsable={false}>
         {phase === 'idle' && plan && speed && (
           <View style={styles.card}>
             <Text style={styles.big}>{formatDuration(plan.seconds)}</Text>

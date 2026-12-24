@@ -102,12 +102,19 @@ it('follows a run from progress to done', async () => {
   expect(engine.discard).toHaveBeenCalled();
 });
 
+it('says that a run paused by Android carries on by itself', async () => {
+  engine.getStatus.mockReturnValue({ ...RUNNING, phase: 'waiting', bytesPerSecond: 0, reason: 'stopped_by_system' });
+  await render(<App />);
+  expect(screen.getByText('Android paused the run. It carries on by itself.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Carry on' })).toBeNull();
+});
+
 it('offers to continue an interrupted run', async () => {
   engine.getStatus.mockReturnValue({
     phase: 'stopped', usedBytes: 5e9, targetBytes: 50e9, bytesPerSecond: 0, reason: 'stopped_by_system',
   });
   await render(<App />);
-  expect(screen.getByText(/Android paused the run/)).toBeTruthy();
+  expect(screen.getByText('Android paused the run. You can carry on from here.')).toBeTruthy();
   await press('Carry on');
   expect(engine.resume).toHaveBeenCalledWith(LINK);
 });
@@ -295,7 +302,10 @@ it('tells screen readers about changes, but not about the counting', async () =>
   await render(<App />);
   const live = (text: string | RegExp) => {
     for (let node = screen.getByText(text) as ReturnType<typeof screen.getByText> | null; node; node = node.parent) {
-      if (node.props.accessibilityLiveRegion) return node.props.accessibilityLiveRegion;
+      if (!node.props.accessibilityLiveRegion) continue;
+      // On Android, React Native leaves out a View that only does layout, and its live region with it.
+      if (node.type !== 'Text') expect(node.props.collapsable).toBe(false);
+      return node.props.accessibilityLiveRegion;
     }
     return undefined;
   };

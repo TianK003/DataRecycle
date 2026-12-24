@@ -12,20 +12,32 @@ const GENTLE = Array.from({ length: 12 }, (_, i) => [(i + 1) / 12, (1 - Math.cos
 const STEADY = [[1, 1]];
 const REST = { ms: 0, inputRange: [0, 1], outputRange: [0, 0] };
 
-/** Turns moves that start from 0 into one curve over the whole length. */
-export function makeCurve(moves: readonly Move[], steady: boolean) {
-  const ms = moves.reduce((sum, [, duration]) => sum + duration, 0);
+/** React Native loses a frame or two whenever a loop starts over, so that should be rare. */
+const LOOP_MS = 30_000;
+
+/** Turns moves that start from 0 into one curve, repeated until it lasts at least `atLeastMs`. */
+export function makeCurve(moves: readonly Move[], steady: boolean, atLeastMs = 0) {
+  const roundMs = moves.reduce((sum, [, duration]) => sum + duration, 0);
+  const rounds = Math.max(1, Math.ceil(atLeastMs / roundMs));
+  const ms = roundMs * rounds;
   const inputRange = [0];
   const outputRange = [0];
   let start = 0;
   let from = 0;
-  for (const [to, duration] of moves) {
-    for (const [time, distance] of steady ? STEADY : GENTLE) {
-      inputRange.push((start + duration * time) / ms);
-      outputRange.push(from + (to - from) * distance);
+  for (let round = 0; round < rounds; round++) {
+    if (from !== 0) {
+      inputRange.push(start / ms);
+      outputRange.push(0);
+      from = 0;
     }
-    start += duration;
-    from = to;
+    for (const [to, duration] of moves) {
+      for (const [time, distance] of steady ? STEADY : GENTLE) {
+        inputRange.push((start + duration * time) / ms);
+        outputRange.push(from + (to - from) * distance);
+      }
+      start += duration;
+      from = to;
+    }
   }
   return { ms, inputRange, outputRange };
 }
@@ -36,7 +48,7 @@ export function makeCurve(moves: readonly Move[], steady: boolean) {
  */
 export function useMoves(moves: readonly Move[] | null, steady = false): Motion {
   const [time] = useState(() => new Animated.Value(0));
-  const curve = useMemo(() => (moves ? makeCurve(moves, steady) : REST), [moves, steady]);
+  const curve = useMemo(() => (moves ? makeCurve(moves, steady, LOOP_MS) : REST), [moves, steady]);
 
   useEffect(() => {
     time.setValue(0);

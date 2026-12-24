@@ -116,6 +116,15 @@ it('joins moves into one curve that ends where the last move does', () => {
   expect([inputRange[inputRange.length - 1], outputRange[outputRange.length - 1]]).toEqual([1, -1]);
 });
 
+it('repeats short moves within one long loop, because every restart costs a frame', () => {
+  const swing = makeCurve([[1, 100], [0, 100]], true, 600);
+  expect(swing.ms).toBe(600);
+  expect(swing.outputRange).toEqual([0, 1, 0, 1, 0, 1, 0]);
+  // Moves that end elsewhere jump back to 0 for the next round, but not after the last one.
+  const wheel = makeCurve([[1, 100]], true, 200);
+  expect(wheel).toEqual({ ms: 200, inputRange: [0, 0.5, 0.5, 1], outputRange: [0, 1, 0, 1] });
+});
+
 it('keeps the kart still when animations are turned off', async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   const start = jest.fn();

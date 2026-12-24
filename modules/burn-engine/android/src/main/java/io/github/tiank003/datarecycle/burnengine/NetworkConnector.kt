@@ -7,21 +7,29 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import io.github.tiank003.datarecycle.burnengine.core.Connector
+import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
 import java.io.Closeable
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Opens connections over mobile data only, even while Wi-Fi is connected. Never while roaming. */
-class CellularConnector(context: Context) : Connector, Closeable {
+/**
+ * Opens connections over the chosen network only, even while the phone itself uses another one. Never over mobile data
+ * while roaming, and never over metered Wi-Fi, which is often someone's mobile data.
+ */
+class NetworkConnector(context: Context, val kind: NetworkKind) : Connector, Closeable {
   private val manager = context.getSystemService(ConnectivityManager::class.java)!!
 
   @Volatile private var usable: Network? = null
 
   private val callback = object : ConnectivityManager.NetworkCallback() {
     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-      // NOT_ROAMING cannot be part of the request itself, so it is checked here.
-      val home = !KNOWS_ROAMING || capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
-      if (home) usable = network else if (usable == network) usable = null
+      // These can change while connected, and NOT_ROAMING cannot be part of the request, so they are checked here.
+      val free = when (kind) {
+        NetworkKind.MOBILE ->
+          !KNOWS_ROAMING || capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
+        NetworkKind.WIFI -> capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+      }
+      if (free) usable = network else if (usable == network) usable = null
     }
 
     override fun onLost(network: Network) {
@@ -30,20 +38,25 @@ class CellularConnector(context: Context) : Connector, Closeable {
   }
 
   init {
+    val transport = when (kind) {
+      NetworkKind.MOBILE -> NetworkCapabilities.TRANSPORT_CELLULAR
+      NetworkKind.WIFI -> NetworkCapabilities.TRANSPORT_WIFI
+    }
     val request = NetworkRequest.Builder()
-      .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+      .addTransportType(transport)
       .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
       .build()
     manager.requestNetwork(request, callback)
   }
 
-  val isAvailable: Boolean get() = homeNetwork() != null
+  val isAvailable: Boolean get() = freeNetwork() != null
 
-  override fun open(url: URL): HttpURLConnection? = homeNetwork()?.openConnection(url) as HttpURLConnection?
+  override fun open(url: URL): HttpURLConnection? = freeNetwork()?.openConnection(url) as HttpURLConnection?
 
   override fun close() = manager.unregisterNetworkCallback(callback)
 
-  private fun homeNetwork(): Network? = usable?.takeIf { KNOWS_ROAMING || !isRoaming(it) }
+  private fun freeNetwork(): Network? =
+    usable?.takeIf { kind == NetworkKind.WIFI || KNOWS_ROAMING || !isRoaming(it) }
 
   /** For Android 8, which may not call back when roaming starts. Not knowing counts as roaming. */
   @Suppress("DEPRECATION")

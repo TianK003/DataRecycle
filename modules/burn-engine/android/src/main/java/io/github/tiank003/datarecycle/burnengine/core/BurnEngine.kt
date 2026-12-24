@@ -41,10 +41,10 @@ class BurnEngine(
     return status(phase, meter.total(), 0, reason).also(onStatus)
   }
 
-  /** Android takes a moment to hand over the mobile network, so its absence means nothing at first. */
+  /** Android takes a moment to hand over the network, so its absence means nothing at first. */
   private fun awaitNetwork() {
     val until = System.nanoTime() + NETWORK_MILLIS * 1_000_000
-    while (!end.isSet && System.nanoTime() < until && permit() == Permit.Wait(Reason.NO_MOBILE_DATA)) pause(50)
+    while (!end.isSet && System.nanoTime() < until && permit() == Permit.Wait(config.network.missing)) pause(50)
   }
 
   /** Checks the device and the target, and reports the status, on every tick until the run ends. */
@@ -55,7 +55,7 @@ class BurnEngine(
       val total = meter.total()
       if (total >= config.targetBytes) end.set(Phase.DONE, null)
       if (end.isSet) break
-      val waitingFor = hold ?: if (noNetwork) Reason.NO_MOBILE_DATA else null
+      val waitingFor = hold ?: if (noNetwork) config.network.missing else null
       if (waitingFor == null) {
         onStatus(status(Phase.RUNNING, total, speed.sample(System.nanoTime(), meter.payloadBytes()), null))
       } else {
@@ -131,7 +131,7 @@ class BurnEngine(
   }
 
   private fun status(phase: Phase, used: Long, speed: Long, reason: Reason?) =
-    BurnStatus(phase, used, config.targetBytes, speed, reason)
+    BurnStatus(phase, used, config.targetBytes, speed, reason, config.network)
 
   private fun pause(millis: Long) {
     val until = System.nanoTime() + millis * 1_000_000

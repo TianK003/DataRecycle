@@ -8,14 +8,14 @@ import io.github.tiank003.datarecycle.burnengine.core.Permit
 import io.github.tiank003.datarecycle.burnengine.core.Reason
 
 /** Decides whether the phone is in a fit state to keep going. */
-class DevicePermit(context: Context, private val connector: CellularConnector) : () -> Permit {
+class DevicePermit(context: Context, private val connector: NetworkConnector) : () -> Permit {
   private val battery = context.getSystemService(BatteryManager::class.java)!!
   private val power = context.getSystemService(PowerManager::class.java)!!
 
   override fun invoke(): Permit = when {
     !battery.isCharging && batteryPercent() in 1 until MIN_BATTERY_PERCENT -> Permit.Stop(Reason.BATTERY_LOW)
     isTooHot(power) -> Permit.Wait(Reason.TOO_HOT)
-    !connector.isAvailable -> Permit.Wait(Reason.NO_MOBILE_DATA)
+    !connector.isAvailable -> Permit.Wait(connector.kind.missing)
     else -> Permit.Go
   }
 

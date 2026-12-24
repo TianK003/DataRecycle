@@ -108,8 +108,9 @@ class UnitsTest {
   @Test
   fun `a stopped run no longer waits for anything`() {
     assertEquals(Reason.STOPPED_BY_SYSTEM, Reason.NO_MOBILE_DATA.onceStopped())
+    assertEquals(Reason.STOPPED_BY_SYSTEM, Reason.NO_WIFI.onceStopped())
     assertEquals(Reason.STOPPED_BY_SYSTEM, Reason.TOO_HOT.onceStopped())
-    val others = Reason.entries - Reason.NO_MOBILE_DATA - Reason.TOO_HOT
+    val others = Reason.entries - Reason.NO_MOBILE_DATA - Reason.NO_WIFI - Reason.TOO_HOT
     assertEquals(others, others.map { it.onceStopped() })
   }
 }

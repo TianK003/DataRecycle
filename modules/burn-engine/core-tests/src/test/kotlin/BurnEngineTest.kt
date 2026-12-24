@@ -4,6 +4,7 @@ import io.github.tiank003.datarecycle.burnengine.core.BurnEngine
 import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
 import io.github.tiank003.datarecycle.burnengine.core.Connector
 import io.github.tiank003.datarecycle.burnengine.core.DownloadSource
+import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
 import io.github.tiank003.datarecycle.burnengine.core.Permit
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
@@ -60,13 +61,24 @@ class BurnEngineTest {
     initial: Long = 0,
     connector: Connector = local,
     permit: () -> Permit = { Permit.Go },
+    network: NetworkKind = NetworkKind.MOBILE,
   ): BurnEngine {
-    val config = BurnConfig("https://unused.example", target, limit, connections = 2, initialBytes = initial)
+    val config = BurnConfig("https://unused.example", target, limit, connections = 2, initialBytes = initial, network = network)
     val url = URI("http://127.0.0.1:${server.address.port}$path").toURL()
     return BurnEngine(
       config, DownloadSource(url, connector), UsageMeter(initial) { null }, permit, { statuses.add(it) },
       tickMillis = 10, maxFailures = 3, backoffMillis = { 1 },
     )
+  }
+
+  @Test
+  fun `a Wi-Fi run waits for Wi-Fi and says so`() {
+    val online = System.nanoTime() + 300_000_000
+    val connector = Connector { if (System.nanoTime() < online) null else local.open(it) }
+    val result = engine("/ok", 1_000_000, connector = connector, network = NetworkKind.WIFI).run()
+    assertEquals(Phase.DONE, result.phase)
+    assertEquals(setOf(Reason.NO_WIFI), statuses.filter { it.phase == Phase.WAITING }.map { it.reason }.toSet())
+    assertTrue(statuses.all { it.network == NetworkKind.WIFI })
   }
 
   @Test

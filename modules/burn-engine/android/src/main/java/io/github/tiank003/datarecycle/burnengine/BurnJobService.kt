@@ -44,7 +44,8 @@ class BurnJobService : JobService() {
     when (params.stopReason) {
       JobParameters.STOP_REASON_USER, JobParameters.STOP_REASON_CANCELLED_BY_APP ->
         current.set(Phase.STOPPED, Reason.STOPPED_BY_USER)
-      JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY -> current.set(Phase.WAITING, Reason.NO_MOBILE_DATA)
+      JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY ->
+        current.set(Phase.WAITING, BurnController.currentStatus(this).network.missing)
       // Android stops jobs at the same heat level where the engine pauses.
       JobParameters.STOP_REASON_DEVICE_STATE -> {
         val hot = DevicePermit.isTooHot(getSystemService(PowerManager::class.java)!!)
@@ -70,7 +71,7 @@ class BurnJobService : JobService() {
       context.getSystemService(JobScheduler::class.java)!!.getPendingJob(JOB_ID) != null
 
     fun schedule(context: Context) {
-      // Any internet connection lets the job start, even a VPN. The connector itself insists on mobile data.
+      // Any internet connection lets the job start, even a VPN. The connector itself insists on the chosen network.
       val network = NetworkRequest.Builder()
         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)

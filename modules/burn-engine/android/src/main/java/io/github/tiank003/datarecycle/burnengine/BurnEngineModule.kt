@@ -9,6 +9,7 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import io.github.tiank003.datarecycle.burnengine.core.BurnConfig
 import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
+import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
 import io.github.tiank003.datarecycle.burnengine.core.Reason
 import io.github.tiank003.datarecycle.burnengine.core.SpeedTestException
 import java.net.MalformedURLException
@@ -19,6 +20,7 @@ class StartOptions : Record {
   @Field val maxBytesPerSecond: Double? = null
   @Field val connections: Int = 4
   @Field val initialBytes: Double = 0.0
+  @Field val network: String = NetworkKind.MOBILE.id
 }
 
 class BurnEngineModule : Module() {
@@ -51,6 +53,7 @@ class BurnEngineModule : Module() {
           maxBytesPerSecond = options.maxBytesPerSecond?.toLong(),
           connections = options.connections,
           initialBytes = options.initialBytes.toLong(),
+          network = NetworkKind.of(options.network),
         ),
       )
     }
@@ -67,9 +70,9 @@ class BurnEngineModule : Module() {
       BurnController.discard(context)
     }
 
-    AsyncFunction("measureSpeed") { sourceUrl: String, maxBytes: Double ->
+    AsyncFunction("measureSpeed") { sourceUrl: String, maxBytes: Double, network: String ->
       try {
-        val result = BurnController.measureSpeed(context, sourceUrl, maxBytes.toLong())
+        val result = BurnController.measureSpeed(context, sourceUrl, maxBytes.toLong(), NetworkKind.of(network))
         mapOf("bytesPerSecond" to result.bytesPerSecond.toDouble(), "usedBytes" to result.usedBytes.toDouble())
       } catch (e: Exception) {
         val reason = when (e) {
@@ -79,6 +82,17 @@ class BurnEngineModule : Module() {
         }
         throw CodedException(reason.id, "The speed test failed: ${reason.id}", e)
       }
+    }
+
+    Function("getStats") {
+      val stats = RunStore(context).stats
+      mapOf(
+        "mobileBytes" to stats.mobileBytes.toDouble(),
+        "wifiBytes" to stats.wifiBytes.toDouble(),
+        "runs" to stats.runs.toDouble(),
+        "activeSeconds" to stats.activeMillis / 1000.0,
+        "biggestRunBytes" to stats.biggestRunBytes.toDouble(),
+      )
     }
 
     Function("loadSettings") {
@@ -96,5 +110,6 @@ class BurnEngineModule : Module() {
     "targetBytes" to targetBytes.toDouble(),
     "bytesPerSecond" to bytesPerSecond.toDouble(),
     "reason" to reason?.id,
+    "network" to network.id,
   )
 }

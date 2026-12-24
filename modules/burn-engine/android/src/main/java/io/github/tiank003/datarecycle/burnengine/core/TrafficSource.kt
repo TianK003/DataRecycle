@@ -5,7 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-/** Opens a connection over mobile data, or returns null when there is no mobile network. */
+/** Opens a connection over the chosen network, or returns null when it is not available. */
 fun interface Connector {
   fun open(url: URL): HttpURLConnection?
 }
@@ -13,7 +13,7 @@ fun interface Connector {
 /** The source cannot be used at all, so retrying will not help. */
 class SourceRefusedException(val reason: Reason) : Exception(reason.id)
 
-class NoNetworkException : IOException("No mobile network")
+class NoNetworkException : IOException("The chosen network is not available")
 
 /** Something that uses up data. Give mode can add relay sources behind this interface. */
 fun interface TrafficSource {

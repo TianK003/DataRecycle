@@ -13,18 +13,22 @@
     android:flipInterval="260"
     android:visibility="gone">
     <ImageView
+      android:id="@+id/eating_1"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_eating_1" />
     <ImageView
+      android:id="@+id/eating_2"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_eating_2" />
     <ImageView
+      android:id="@+id/eating_3"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_eating_3" />
     <ImageView
+      android:id="@+id/eating_4"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_eating_4" />
@@ -38,10 +42,12 @@
     android:flipInterval="1100"
     android:visibility="gone">
     <ImageView
+      android:id="@+id/resting_1"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_resting_1" />
     <ImageView
+      android:id="@+id/resting_2"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_resting_2" />
@@ -55,10 +61,12 @@
     android:flipInterval="450"
     android:visibility="gone">
     <ImageView
+      android:id="@+id/full_1"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_full_1" />
     <ImageView
+      android:id="@+id/full_2"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:src="@drawable/loop_full_2" />

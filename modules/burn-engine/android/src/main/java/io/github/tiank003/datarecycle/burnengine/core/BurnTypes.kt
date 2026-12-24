@@ -5,6 +5,16 @@ import java.util.concurrent.atomic.AtomicReference
 /** Response header a server must send to opt in to being used as a data source. */
 const val SOURCE_HEADER = "X-DataRecycle-Source"
 
+/** Which network a run uses. It never uses the other one. */
+enum class NetworkKind(val id: String, /** Why a run waits without it. */ val missing: Reason) {
+  MOBILE("mobile", Reason.NO_MOBILE_DATA),
+  WIFI("wifi", Reason.NO_WIFI);
+
+  companion object {
+    fun of(id: String): NetworkKind = requireNotNull(entries.find { it.id == id }) { "Unknown network: $id" }
+  }
+}
+
 data class BurnConfig(
   val sourceUrl: String,
   val targetBytes: Long,
@@ -13,6 +23,7 @@ data class BurnConfig(
   val connections: Int,
   /** Bytes already used towards the target: a speed test, or a run being resumed. */
   val initialBytes: Long = 0,
+  val network: NetworkKind = NetworkKind.MOBILE,
 ) {
   init {
     require(sourceUrl.startsWith("https://")) { "The source link must start with https://" }
@@ -40,6 +51,7 @@ enum class Phase(val id: String) {
 
 enum class Reason(val id: String) {
   NO_MOBILE_DATA("no_mobile_data"),
+  NO_WIFI("no_wifi"),
   TOO_HOT("too_hot"),
   BATTERY_LOW("battery_low"),
   NOT_A_SOURCE("not_a_source"),
@@ -49,7 +61,8 @@ enum class Reason(val id: String) {
   STOPPED_BY_SYSTEM("stopped_by_system");
 
   /** The reason to give once the run no longer waits. What it waited for then says nothing about why it stopped. */
-  fun onceStopped(): Reason = if (this == NO_MOBILE_DATA || this == TOO_HOT) STOPPED_BY_SYSTEM else this
+  fun onceStopped(): Reason =
+    if (this == NO_MOBILE_DATA || this == NO_WIFI || this == TOO_HOT) STOPPED_BY_SYSTEM else this
 }
 
 /**
@@ -74,6 +87,7 @@ data class BurnStatus(
   val targetBytes: Long,
   val bytesPerSecond: Long,
   val reason: Reason? = null,
+  val network: NetworkKind = NetworkKind.MOBILE,
 ) {
   companion object {
     val IDLE = BurnStatus(Phase.IDLE, 0, 0, 0)

@@ -10,11 +10,14 @@ import io.github.tiank003.datarecycle.burnengine.core.BurnConfig
 import io.github.tiank003.datarecycle.burnengine.core.BurnEngine
 import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
 import io.github.tiank003.datarecycle.burnengine.core.DownloadSource
+import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
 import io.github.tiank003.datarecycle.burnengine.core.RunEnd
+import io.github.tiank003.datarecycle.burnengine.core.RunTally
 import io.github.tiank003.datarecycle.burnengine.core.SpeedResult
 import io.github.tiank003.datarecycle.burnengine.core.SpeedTest
+import io.github.tiank003.datarecycle.burnengine.core.Usage
 import io.github.tiank003.datarecycle.burnengine.core.UsageMeter
 import java.net.MalformedURLException
 import java.net.URL
@@ -32,7 +35,10 @@ object BurnController {
   @Volatile var listener: ((BurnStatus) -> Unit)? = null
 
   @Synchronized
-  fun start(context: Context, config: BurnConfig) = launch(context, config, onFailure = { discard(context) })
+  fun start(context: Context, config: BurnConfig) {
+    launch(context, config, onFailure = { discard(context) })
+    RunStore(context).changeStats { it.copy(runs = it.runs + 1) }
+  }
 
   /** Continues the saved run from [sourceUrl], with the target and speed limit it started with. */
   @Synchronized
@@ -53,7 +59,7 @@ object BurnController {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         // Without any network, Android does not start the job until there is one.
         if (context.getSystemService(ConnectivityManager::class.java)!!.activeNetwork == null) {
-          settle(context, config.status(Phase.WAITING, Reason.NO_MOBILE_DATA))
+          settle(context, config.status(Phase.WAITING, config.network.missing))
         } else {
           publish(config.status(Phase.RUNNING))
         }
@@ -144,12 +150,15 @@ object BurnController {
       val (phase, reason) = end.get()!!
       return config.status(phase, reason)
     }
-    return CellularConnector(context).use { connector ->
+    val tally = RunTally(config.initialBytes)
+    return NetworkConnector(context, config.network).use { connector ->
       BurnEngine(
         config, DownloadSource(url, connector), UsageMeter(config.initialBytes, ::appTraffic),
         DevicePermit(context, connector),
         onStatus = {
           store.saveUsedBytes(it.usedBytes)
+          val usage = tally.next(it)
+          store.changeStats { stats -> stats.plus(config.network, usage, runBytes = it.usedBytes) }
           // The end is reported when the service is done with the run, so that it can be continued at once.
           if (!end.isSet) {
             publish(it)
@@ -161,12 +170,16 @@ object BurnController {
     }
   }
 
-  fun measureSpeed(context: Context, sourceUrl: String, maxBytes: Long): SpeedResult {
+  fun measureSpeed(context: Context, sourceUrl: String, maxBytes: Long, network: NetworkKind): SpeedResult {
     check(active == null) { "A run is already active" }
-    val config = BurnConfig(sourceUrl, minOf(maxBytes, SPEED_TEST_MAX_BYTES), null, connections = 4)
-    return CellularConnector(context).use { connector ->
+    val config = BurnConfig(sourceUrl, minOf(maxBytes, SPEED_TEST_MAX_BYTES), null, connections = 4, network = network)
+    val started = System.nanoTime()
+    val result = NetworkConnector(context, network).use { connector ->
       SpeedTest(config, DownloadSource(URL(sourceUrl), connector), DevicePermit(context, connector), ::appTraffic).run()
     }
+    val usage = Usage(result.usedBytes, (System.nanoTime() - started) / 1_000_000)
+    RunStore(context).changeStats { it.plus(network, usage) }
+    return result
   }
 
   /** Android's own count of the app's traffic, or null when the phone does not keep one. */
@@ -177,7 +190,7 @@ object BurnController {
   }
 
   private fun BurnConfig.status(phase: Phase, reason: Reason? = null) =
-    BurnStatus(phase, initialBytes, targetBytes, 0, reason)
+    BurnStatus(phase, initialBytes, targetBytes, 0, reason, network)
 
   /** Saves and reports how the run ended, or what it is waiting for. */
   private fun settle(context: Context, new: BurnStatus) {

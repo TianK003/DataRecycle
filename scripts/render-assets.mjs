@@ -48,20 +48,29 @@ const confetti = (shift) =>
     .join('');
 
 const frames = {
-  loop_eating_1: { extra: bit(100, 24, CORAL, 10) },
-  loop_eating_2: { extra: bit(100, 78, CORAL, 40) },
-  loop_eating_3: { extra: bit(100, 128, CORAL, 70) },
-  loop_eating_4: { eyes: eyes.happy, mouth: mouths.chewing, squash: 0.95 },
-  loop_resting_1: { eyes: eyes.closed, mouth: mouths.asleep, extra: z(146, 44, 14) },
-  loop_resting_2: { eyes: eyes.closed, mouth: mouths.asleep, squash: 0.98, extra: z(146, 44, 14) + z(164, 16, 20) },
-  loop_full_1: { eyes: eyes.happy, tilt: -6, extra: confetti(0) },
-  loop_full_2: { eyes: eyes.happy, tilt: 6, extra: confetti(12) },
-  loop_sad: { mouth: mouths.sad },
+  eating_1: { extra: bit(100, 24, CORAL, 10) },
+  eating_2: { extra: bit(100, 78, CORAL, 40) },
+  eating_3: { extra: bit(100, 128, CORAL, 70) },
+  eating_4: { eyes: eyes.happy, mouth: mouths.chewing, squash: 0.95 },
+  resting_1: { eyes: eyes.closed, mouth: mouths.asleep, extra: z(146, 44, 14) },
+  resting_2: { eyes: eyes.closed, mouth: mouths.asleep, squash: 0.98, extra: z(146, 44, 14) + z(164, 16, 20) },
+  full_1: { eyes: eyes.happy, tilt: -6, extra: confetti(0) },
+  full_2: { eyes: eyes.happy, tilt: 6, extra: confetti(12) },
+  sad: { mouth: mouths.sad },
 };
 
+/** Loop in Wi-Fi mode. Matches WIFI in src/components/Mascot.tsx. */
+const wifiLoop = loop
+  .replace(/<g id="signal"[\s\S]*?<\/g>/, `<g stroke="${INK}" stroke-width="6" stroke-linecap="round" fill="none">
+    <circle cx="100" cy="32" r="3" fill="${INK}"/><path d="M86 22 Q100 11 114 22"/><path d="M75 11 Q100 -5 125 11"/></g>`)
+  .replaceAll('#3DDC97', '#A9D3F5')
+  .replaceAll('#23B07A', '#6FA9DB')
+  .replaceAll('#B9F6DA', '#E8F5FF')
+  .replaceAll('#FFC145', '#FFB3C1');
+
 /** Puts Loop on a yellow tile, so it shows up on light and dark notifications. */
-function pose({ eyes: newEyes, mouth: newMouth, squash = 1, tilt = 0, extra = '' }) {
-  let art = loop.slice(loop.indexOf('>') + 1, loop.lastIndexOf('</svg>'));
+function pose(source, { eyes: newEyes, mouth: newMouth, squash = 1, tilt = 0, extra = '' }) {
+  let art = source.slice(source.indexOf('>') + 1, source.lastIndexOf('</svg>'));
   if (newEyes) art = art.replace(/<g id="eyes">[\s\S]*?<\/g>/, newEyes);
   if (newMouth) art = art.replace(/<g id="mouth">[\s\S]*?<\/g>/, newMouth);
   const move = `translate(100 188) rotate(${tilt}) scale(${2 - squash} ${squash}) translate(-100 -188)`;
@@ -72,7 +81,8 @@ function pose({ eyes: newEyes, mouth: newMouth, squash = 1, tilt = 0, extra = ''
 await mkdir(`${RES}/drawable-xxhdpi`, { recursive: true });
 await mkdir(`${RES}/drawable-xxxhdpi`, { recursive: true });
 for (const [name, options] of Object.entries(frames)) {
-  await render(pose(options), `${RES}/drawable-xxhdpi/${name}.png`, 1, clear, 288);
+  await render(pose(loop, options), `${RES}/drawable-xxhdpi/loop_${name}.png`, 1, clear, 288);
+  await render(pose(wifiLoop, options), `${RES}/drawable-xxhdpi/wifi_${name}.png`, 1, clear, 288);
 }
 await render(monochrome, `${RES}/drawable-xxxhdpi/ic_loop.png`, 1, clear, 96);
-console.log(`Rendered 4 app images and ${Object.keys(frames).length + 1} notification images`);
+console.log(`Rendered 4 app images and ${Object.keys(frames).length * 2 + 1} notification images`);

@@ -36,7 +36,8 @@ the carrier counts the data.
 ## On a phone
 
 2026-12-24, Samsung Galaxy S24 Ultra (SM-S928B/DS), Android 17, test build of 209f95a. Tested by the owner; empty rows were
-not reported.
+not reported. The later build of 632c927, with Wi-Fi mode and the other additions, "works as intended" according to the
+owner, without results for each row.
 
 | # | Test | Expected | Result |
 |---|---|---|---|
@@ -48,7 +49,7 @@ not reported.
 | 6 | Start, then lock the phone for 10 minutes | Still running, notification up to date, Loop chews in it | |
 | 7 | Turn mobile data off, then on | Waits, then carries on by itself | Pass |
 | 8 | Start, then swipe the app away | Carries on, or can be carried on after reopening | Pass |
-| 9 | Start, restart the phone, open the app | Loop is hungry again. Only the link and the statistics are left | Changed since the first test, so not tested yet |
+| 9 | Start, restart the phone, open the app | Loop is hungry again. Only the link and the statistics are left | Passes on the emulator |
 | 10 | Stop, then carry on | Continues from the same amount with the same speed limit | Pass |
 | 11 | Turn on "Remove animations" in Android | Loop stays still in the app and the notification, no particles | |
 | 12 | Expand and collapse the notification in light and dark mode, with large text | Readable, Loop is not cut off | |

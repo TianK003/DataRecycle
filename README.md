@@ -14,8 +14,17 @@ Planned next: Give mode, which spends data slowly on a good cause such as relayi
 
 ## Install
 
-You need Android 8 or newer. Download `DataRecycle.apk` from this repository's Releases page, open it, and allow
-installing from that source when Android asks. There is no release yet.
+You need Android 8 or newer, and a source link from the person who told you about the app, or [your own](#you-need-a-source).
+
+1. On your phone, open the [latest release](https://github.com/TianK003/DataRecycle/releases/latest) and download
+   `DataRecycle.apk`.
+2. Open the file. When Android asks, allow your browser or file app to install apps. Play Protect may warn that it does
+   not know the app, because it does not come from the Play Store.
+3. In the app, tap **Add a source** and paste the link. Start with 1 GB to see how it goes.
+
+To update, install the newer APK over the old one. Your link and statistics stay.
+
+**Before you start a run:** it really uses up data, and you cannot get it back. Going over your plan can cost money.
 
 ## You need a source
 

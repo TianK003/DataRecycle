@@ -16,7 +16,7 @@ cd modules/burn-engine/core-tests && ./gradlew test --tests '*respects the speed
 cd worker && npm test                                      # source tests
 ```
 
-GitHub Actions compiles the Android code and builds the APK. The main development machine also has an Android SDK and an
+GitHub Actions compiles the Android code and builds the APK. With the secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` it signs it as `DataRecycle`, otherwise the artifact is `DataRecycle-test`. For every release, raise `version` and `versionCode` in `app.json`: Android refuses to install an older `versionCode` over a newer one. The main development machine also has an Android SDK and an
 emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local builds.
 
 ## Product decisions
@@ -28,14 +28,14 @@ emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local bui
 - The licence is PolyForm Noncommercial 1.0.0: commercial use needs the user's permission. F-Droid will not accept it, so the user must decide on a free licence before publishing there. Do not change it without asking.
 - Then publish on F-Droid as open source. iOS is not planned.
 
-## Proposed stack
+## Stack
 
 - Expo SDK 58 (React Native, TypeScript) for the UI
 - A local Expo module in Kotlin, `modules/burn-engine`, for the engine. Use Modules API 1.0: 2.0 is in beta and documented for SDK 59+.
 - A Cloudflare Worker with R2, in `worker/`, as the data source
 - GitHub Actions builds the APK
 
-## Proposed architecture
+## Architecture
 
 Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen and the saved run. The notification follows about every 3 seconds, because each update restarts its animation. The UI keeps no run state of its own.
 

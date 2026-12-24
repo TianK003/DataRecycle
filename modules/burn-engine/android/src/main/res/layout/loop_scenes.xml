@@ -1,0 +1,88 @@
+<!-- Loop in every scene. BurnNotification shows one at a time. Notifications cannot run normal
+     animations, but Android lets a ViewFlipper switch between pictures by itself. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:importantForAccessibility="noHideDescendants">
+
+  <ViewFlipper
+    android:id="@+id/scene_eating"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:autoStart="true"
+    android:flipInterval="260"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/eating_1"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_eating_1" />
+    <ImageView
+      android:id="@+id/eating_2"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_eating_2" />
+    <ImageView
+      android:id="@+id/eating_3"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_eating_3" />
+    <ImageView
+      android:id="@+id/eating_4"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_eating_4" />
+  </ViewFlipper>
+
+  <ViewFlipper
+    android:id="@+id/scene_resting"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:autoStart="true"
+    android:flipInterval="1100"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/resting_1"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_resting_1" />
+    <ImageView
+      android:id="@+id/resting_2"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_resting_2" />
+  </ViewFlipper>
+
+  <ViewFlipper
+    android:id="@+id/scene_full"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:autoStart="true"
+    android:flipInterval="450"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/full_1"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_full_1" />
+    <ImageView
+      android:id="@+id/full_2"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/loop_full_2" />
+  </ViewFlipper>
+
+  <ImageView
+    android:id="@+id/scene_sad"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:src="@drawable/loop_sad"
+    android:visibility="gone" />
+
+  <ImageView
+    android:id="@+id/scene_still"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:src="@drawable/loop_eating_1"
+    android:visibility="gone" />
+</FrameLayout>

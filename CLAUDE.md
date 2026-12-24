@@ -2,36 +2,51 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-DataRecycle is an Android app that uses up a chosen amount of mobile data. The local folder may still be called `DataWaste`, the project's first name.
+DataRecycle is an Android app that uses up a chosen amount of mobile data or Wi-Fi. The local folder may still be called `DataWaste`, the project's first name.
 
-## Status
+## Commands
 
-No app code yet (as of 2026-12-23). The design is in `docs/superpowers/specs/2026-12-23-burn-mode-design.md` and the task list in `docs/superpowers/plans/2026-12-23-burn-mode.md`. The user has approved them, with building to start on 2026-12-24 at the earliest. The plan's first task replaces this section with the real commands.
+```bash
+npm run check                                              # types, lint and app tests
+npx jest -t "part of a test name"                          # one app test
+npm run assets                                             # re-render icons from assets/source
+npm run prebuild                                           # generate android/ (never commit it)
+cd modules/burn-engine/core-tests && ./gradlew test        # engine tests, needs only a JDK
+cd modules/burn-engine/core-tests && ./gradlew test --tests '*respects the speed limit*'
+cd worker && npm test                                      # source tests
+```
+
+GitHub Actions compiles the Android code and builds the APK. With the secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` it signs it as `DataRecycle`, otherwise the artifact is `DataRecycle-test`. For every release, raise `version` and `versionCode` in `app.json`: Android refuses to install an older `versionCode` over a newer one. The main development machine also has an Android SDK and an
+emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local builds.
 
 ## Product decisions
 
 - v1 is **Burn mode**: use up to 100 GB as fast as the user allows, from a source they host. For the user and friends, installed directly from GitHub.
+- A run uses the network picked on the home screen and never the other one. Roaming and metered Wi-Fi, such as phone hotspots, are refused. Every new run is confirmed first.
+- A phone restart clears the unfinished run and all settings except the source link. Statistics stay.
 - **Give mode** comes after v1: spend data slowly on a good cause. Keep the engine's `TrafficSource` interface suitable for it.
 - The licence is PolyForm Noncommercial 1.0.0: commercial use needs the user's permission. F-Droid will not accept it, so the user must decide on a free licence before publishing there. Do not change it without asking.
 - Then publish on F-Droid as open source. iOS is not planned.
 
-## Proposed stack
+## Stack
 
 - Expo SDK 58 (React Native, TypeScript) for the UI
 - A local Expo module in Kotlin, `modules/burn-engine`, for the engine. Use Modules API 1.0: 2.0 is in beta and documented for SDK 59+.
 - A Cloudflare Worker with R2, in `worker/`, as the data source
-- GitHub Actions builds the APK, because this machine has no Android SDK
+- GitHub Actions builds the APK
 
-## Proposed architecture
+## Architecture
 
-Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen, the notification and the saved run. The UI keeps no run state of its own.
+Screens call the Expo module, which calls `BurnController`. The controller saves the run and starts a background service, which runs `BurnEngine`. Status flows back twice a second to the screen and the saved run. The notification follows about every 3 seconds, because each update restarts its animation. The UI keeps no run state of its own.
 
 `core/` inside the engine is plain Kotlin with no Android imports, so `core-tests/` can test it on a normal JVM.
+
+The engine keeps the statistics, so they stay right while the app is closed. Loop is drawn twice: in `Mascot.tsx` for the app and by `scripts/render-assets.mjs` for the notification. Keep the two alike.
 
 ## Constraints
 
 - **Opt-in sources only:** the app refuses servers that do not send `X-DataRecycle-Source: 1`. This stops it being used to flood other people's sites. Do not weaken it.
-- **Android background work:** `dataSync` foreground services are limited to 6 hours a day on Android 15+, so Android 14+ uses a user-initiated data transfer job. It must be scheduled while the app is visible. Older versions use a foreground service.
+- **Android background work:** `dataSync` foreground services are limited to 6 hours a day on Android 15+, so Android 14+ uses a user-initiated data transfer job. It must be scheduled while the app is visible. By default Android stops such a job after 12 hours; the run then waits and Android starts it again. Older versions use a foreground service.
 - **Mobile network:** `NET_CAPABILITY_NOT_ROAMING` is expected to be rejected in `requestNetwork`, so roaming is checked in the network callback.
 - **Byte counting:** `TrafficStats` counters reset at reboot. Per-app counters cover all networks, not just mobile.
 - **F-Droid:** free licence, no proprietary libraries (Firebase, Play Services), buildable from source, and usually six months of public development.

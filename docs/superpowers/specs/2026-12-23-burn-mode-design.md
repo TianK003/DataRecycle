@@ -45,13 +45,14 @@ The stricter of top speed and share applies. 1 GB is 1,000,000,000 bytes, as car
 | Source | `worker/` | Cloudflare Worker that serves one 100 MB random file from R2 to people with the key. |
 
 Data flow: a screen calls the Expo module, which calls `BurnController`. The controller saves the run and starts a
-background service. The service runs `BurnEngine`, which reports a status twice a second to the screen, the
-notification and the saved run.
+background service. The service runs `BurnEngine`, which reports a status twice a second to the screen and the saved
+run. The notification follows about every 3 seconds, because each update restarts its animation.
 
 ### Background work
 
-- Android 14 and newer: a user-initiated data transfer job. It has no fixed time limit, unlike `dataSync` foreground
-  services, which Android 15 caps at 6 hours a day.
+- Android 14 and newer: a user-initiated data transfer job. Android stops it after 12 hours by default and starts it
+  again later, so a very long run may pause. `dataSync` foreground services are worse: Android 15 caps them at 6 hours a
+  day.
 - Android 8 to 13: a foreground service, which has no such cap there.
 
 ### Rules the engine enforces

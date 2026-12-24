@@ -5,6 +5,7 @@ import { Button, ChoiceRow } from './Controls';
 import { DataRain, makePieces, SHOWERS } from './DataRain';
 import { KartRace } from './KartRace';
 import { Mascot, type Mood } from './Mascot';
+import { makeCurve } from '../hooks/useMoves';
 import { Ring } from './Ring';
 
 afterEach(() => jest.restoreAllMocks());
@@ -60,8 +61,14 @@ it('hides decoration when animations are turned off', async () => {
   expect(screen.queryByTestId('rain', { includeHiddenElements: true })).toBeNull();
 });
 
-it.each(SHOWERS)('spreads a shower of $count over as many places', (shower) => {
-  expect(new Set(makePieces(shower).map((piece) => piece.x)).size).toBe(shower.count);
+it.each(SHOWERS)('spreads a shower of $count over as many places and moments', (shower) => {
+  const pieces = makePieces(shower);
+  expect(new Set(pieces.map((piece) => piece.x)).size).toBe(shower.count);
+  expect(new Set(pieces.map((piece) => piece.delay)).size).toBe(shower.count);
+  for (const { x } of pieces) {
+    expect(Math.abs(x)).toBeLessThanOrEqual(shower.spread / 2);
+    expect(Math.abs(x)).toBeGreaterThanOrEqual((shower.gap ?? 0) / 2);
+  }
 });
 
 it('changes the data rain after a while', async () => {
@@ -85,6 +92,13 @@ it.each([
     expect(top).toBeLessThan(700);
     expect(Math.abs(x[x.length - 1] - corner)).toBeGreaterThan(20);
   }
+});
+
+it('joins moves into one curve that ends where the last move does', () => {
+  expect(makeCurve([[1, 100], [0, 300]], true)).toEqual({ ms: 400, inputRange: [0, 0.25, 1], outputRange: [0, 1, 0] });
+  const { inputRange, outputRange } = makeCurve([[1, 100], [1, 50], [-1, 100]], false);
+  expect(inputRange).toEqual([...inputRange].sort((a, b) => a - b));
+  expect([inputRange[inputRange.length - 1], outputRange[outputRange.length - 1]]).toEqual([1, -1]);
 });
 
 it('keeps the kart still when animations are turned off', async () => {

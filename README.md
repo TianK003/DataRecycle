@@ -3,7 +3,7 @@
 An Android app that uses up leftover mobile data, or Wi-Fi. Pick an amount, check your speed, and Loop eats it.
 
 - Uses only the network you pick, even when the phone is connected to both, and never switches by itself
-- Never uses roaming, phone hotspots or other metered Wi-Fi
+- Never uses roaming, or Wi-Fi that Android knows to be metered, such as most phone hotspots
 - Asks before every run, and keeps count of everything Loop has eaten
 - Forgets an unfinished run and your settings, except the source link, when the phone restarts
 - Estimates how long the target will take before you start

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import type { NetworkKind } from '../../modules/burn-engine';
-import { useMoves, type Move } from '../hooks/useMoves';
+import { useMoves, type Motion, type Move } from '../hooks/useMoves';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { accents, colors } from '../theme';
 
@@ -53,8 +53,8 @@ const FOLLOW_FOOD: readonly Move[] = [[0, 600], [1, 200], [1, 500], [-1, 300], [
 const SIGNAL: readonly Move[] = [[1, 330], [0, 330]];
 const DRIFT: readonly Move[] = [[1, 3200]];
 
-const between = (value: Animated.Value, from: number, to: number) =>
-  value.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+const between = (value: Motion | Animated.Value, from: number, to: number) =>
+  (value as Motion).interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
 type Props = {
   mood: Mood;
@@ -199,7 +199,7 @@ const Art = ({ children }: { children: ReactNode }) => (
   </Svg>
 );
 
-function Eyes({ mood, glance, size }: { mood: Mood; glance: Animated.Value; size: number }) {
+function Eyes({ mood, glance, size }: { mood: Mood; glance: Motion; size: number }) {
   if (mood === 'full' || mood === 'resting') {
     const y = mood === 'full' ? [98, 80] : [94, 106];
     return (

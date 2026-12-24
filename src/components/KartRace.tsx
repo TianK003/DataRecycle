@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { NetworkKind } from '../../modules/burn-engine';
-import { useMoves, type Move } from '../hooks/useMoves';
+import { useMoves, type Motion, type Move } from '../hooks/useMoves';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { colors } from '../theme';
 import { Mascot } from './Mascot';
@@ -30,14 +30,14 @@ const STREAKS = [
 /** Shown while the speed is measured: Loop races a go-kart. The same height as the ring that it replaces. */
 export function KartRace({ network, onPoke }: { network: NetworkKind; onPoke?: () => void }) {
   const still = useReducedMotion();
-  const road = useMoves(still ? null : ROAD, Easing.linear);
-  const wind = useMoves(still ? null : WIND, Easing.linear);
-  const gate = useMoves(still ? null : GATE, Easing.linear);
-  const wheel = useMoves(still ? null : WHEEL, Easing.linear);
+  const road = useMoves(still ? null : ROAD, true);
+  const wind = useMoves(still ? null : WIND, true);
+  const gate = useMoves(still ? null : GATE, true);
+  const wheel = useMoves(still ? null : WHEEL, true);
   const flame = useMoves(still ? null : FLAME);
   const bump = useMoves(still ? null : BUMP);
 
-  const range = (value: Animated.Value, from: number, to: number) =>
+  const range = (value: Motion, from: number, to: number) =>
     value.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
   const spin = wheel.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
@@ -102,7 +102,7 @@ export function KartRace({ network, onPoke }: { network: NetworkKind; onPoke?: (
   );
 }
 
-function Strip({ offset, children }: { offset: Animated.AnimatedInterpolation<number>; children: ReactNode }) {
+function Strip({ offset, children }: { offset: Motion; children: ReactNode }) {
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: offset }] }]} pointerEvents="none">
       {children}

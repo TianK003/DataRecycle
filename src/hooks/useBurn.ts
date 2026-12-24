@@ -37,9 +37,10 @@ export function useBurn(settings: Settings) {
     measured?.sourceUrl === settings.sourceUrl && measured.network === settings.network ? measured : null;
   const plan: Plan | null = speed ? makePlan(settings, speed.bytesPerSecond, testBytes) : null;
 
-  function forgetTests() {
-    setMeasured(null);
-    setTests(NO_TESTS);
+  /** Speed tests on the other network stay, since they still count towards a run there. */
+  function forgetTests(network: NetworkKind) {
+    setMeasured((last) => (last?.network === network ? null : last));
+    setTests((used) => ({ ...used, [network]: 0 }));
   }
 
   async function measure() {
@@ -90,7 +91,7 @@ export function useBurn(settings: Settings) {
         network: settings.network,
       });
       // The speed tests now belong to this run. The next run starts with a fresh one.
-      forgetTests();
+      forgetTests(settings.network);
     });
 
   const resume = () => launch(() => BurnEngine.resume(settings.sourceUrl));
@@ -110,7 +111,7 @@ export function useBurn(settings: Settings) {
     stop: () => BurnEngine.stop(),
     discard: () => {
       BurnEngine.discard();
-      forgetTests();
+      forgetTests(status.network);
     },
   };
 }

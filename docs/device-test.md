@@ -41,10 +41,15 @@ not reported.
 | 6 | Start, then lock the phone for 10 minutes | Still running, notification up to date, Loop chews in it | |
 | 7 | Turn mobile data off, then on | Waits, then carries on by itself | Pass |
 | 8 | Start, then swipe the app away | Carries on, or can be carried on after reopening | Pass |
-| 9 | Start, restart the phone, open the app | Offers "Carry on" at the right amount | Works, but the owner wants a restart to reset the run instead |
+| 9 | Start, restart the phone, open the app | Loop is hungry again. Only the link and the statistics are left | Changed since the first test, so not tested yet |
 | 10 | Stop, then carry on | Continues from the same amount with the same speed limit | Pass |
 | 11 | Turn on "Remove animations" in Android | Loop stays still in the app and the notification, no particles | |
 | 12 | Expand and collapse the notification in light and dark mode, with large text | Readable, Loop is not cut off | |
 | 13 | Let a run finish with the app closed | A second notification shows Loop with confetti. Tapping it opens the app | Pass |
 | 14 | Run a large target (20 GB or more) | Finishes. Note the time, heat and any pauses | Not run yet |
 | 15 | Start with a VPN on | Runs, or fails with a clear reason | Not run yet |
+| 16 | Switch to Wi-Fi, check speed and use 1 GB with mobile data on | Loop is blue, also in the notification. Android shows Wi-Fi use only | |
+| 17 | Switch to Wi-Fi while connected to another phone's hotspot | "No Wi-Fi", unless Android does not know that it is a hotspot | |
+| 18 | Turn Wi-Fi off during a Wi-Fi run, then on | Waits without using mobile data, then carries on by itself | |
+| 19 | Tap "Use", then "Not now" | Nothing starts | |
+| 20 | Compare the statistics before and after a run | Data, runs and time go up by what the run used | |

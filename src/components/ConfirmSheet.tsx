@@ -9,7 +9,7 @@ type Props = { network: NetworkKind; bytes: number; onConfirm: () => void; onCan
 
 const WARNINGS: Record<NetworkKind, string> = {
   mobile: "It comes off your mobile plan and you can't get it back. Going over your plan may cost money.",
-  wifi: "It counts towards your internet plan if that has a limit, and you can't get it back.",
+  wifi: 'Make sure this is not a phone hotspot, and that your internet plan has no limit.',
 };
 
 /** Asked before every new run, so that nobody uses up their data by accident. */

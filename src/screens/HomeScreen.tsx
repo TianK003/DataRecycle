@@ -141,12 +141,20 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
   );
 
   function renderActions() {
-    if (active) return <Button label="Stop" network={network} onPress={stop} />;
+    const statistics = <Button label="Statistics" kind="plain" onPress={onOpenStats} disabled={measuring} />;
+    if (active) {
+      return (
+        <>
+          <Button label="Stop" network={network} onPress={stop} />
+          {statistics}
+        </>
+      );
+    }
     if (phase === 'done') {
       return (
         <>
           <Button label="Feed Loop again" network={network} onPress={discard} />
-          <Button label="Statistics" kind="plain" onPress={onOpenStats} />
+          {statistics}
         </>
       );
     }
@@ -160,6 +168,7 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
             <Button label="Add a source" network={network} onPress={onOpenSettings} />
           )}
           <Button label="Settings" kind="plain" onPress={onOpenSettings} />
+          {statistics}
           <Button label="Start over" kind="plain" onPress={discard} />
         </>
       );
@@ -190,7 +199,7 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
           disabled={measuring || starting}
         />
         <Button label="Settings" kind="plain" onPress={onOpenSettings} disabled={measuring} />
-        <Button label="Statistics" kind="plain" onPress={onOpenStats} disabled={measuring} />
+        {statistics}
       </>
     );
   }

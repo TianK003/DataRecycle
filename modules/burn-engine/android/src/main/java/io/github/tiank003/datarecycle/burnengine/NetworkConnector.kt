@@ -14,7 +14,7 @@ import java.net.URL
 
 /**
  * Opens connections over the chosen network only, even while the phone itself uses another one. Never over mobile data
- * while roaming, and never over metered Wi-Fi, which is often someone's mobile data.
+ * while roaming, and never over Wi-Fi that Android knows to be metered, such as most phone hotspots.
  */
 class NetworkConnector(context: Context, val kind: NetworkKind) : Connector, Closeable {
   private val manager = context.getSystemService(ConnectivityManager::class.java)!!
@@ -29,7 +29,8 @@ class NetworkConnector(context: Context, val kind: NetworkKind) : Connector, Clo
           !KNOWS_ROAMING || capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
         NetworkKind.WIFI -> capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
       }
-      if (free) usable = network else if (usable == network) usable = null
+      // Android only reports the network it picked, so an earlier one is out of date even if this one may not be used.
+      usable = if (free) network else null
     }
 
     override fun onLost(network: Network) {

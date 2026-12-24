@@ -32,6 +32,8 @@ beforeEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
   jest.clearAllMocks();
+  // Clearing does not undo what a test made this do.
+  engine.start.mockReset();
   engine.getStatus.mockReturnValue(IDLE);
   engine.addListener.mockImplementation((_event, listener) => {
     emit = listener as typeof emit;
@@ -235,7 +237,7 @@ it('clears the error when settings are opened', async () => {
 
 it.each([
   ['no_mobile_data', 'No mobile data. Turn it on, then check again. Roaming is never used.'],
-  ['no_wifi', 'No Wi-Fi. Connect, then check again. Phone hotspots and other metered Wi-Fi are never used.'],
+  ['no_wifi', 'No Wi-Fi. Connect, then check again. Metered Wi-Fi, such as most phone hotspots, is never used.'],
   ['too_hot', 'Your phone is too hot to check the speed. Let it cool, then check again.'],
   ['battery_low', 'Battery is below 15%. Plug in, then check again.'],
   ['source_unreachable', 'Could not reach the source. Try again in a while.'],
@@ -370,6 +372,11 @@ it('tests and uses Wi-Fi when the switch says so, apart from mobile data', async
   expect(screen.getByText('Really use 50.0 GB of Wi-Fi?')).toBeTruthy();
   await press('Yes, use 50.0 GB');
   expect(engine.start).toHaveBeenCalledWith(expect.objectContaining({ network: 'wifi', initialBytes: 200_000_000 }));
+
+  // The mobile test still counts towards a mobile run.
+  await pick('Mobile data');
+  await press('Check speed');
+  expect(screen.getByText(/Testing used 300 MB/)).toBeTruthy();
 });
 
 it('shows the network of the run and locks the switch until it is over', async () => {

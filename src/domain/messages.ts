@@ -5,7 +5,7 @@ export const NETWORK_NAMES: Record<NetworkKind, string> = { mobile: 'mobile data
 
 const REASONS: Record<Reason, string> = {
   no_mobile_data: 'Waiting for mobile data. Turn it on to carry on. Roaming is never used.',
-  no_wifi: 'Waiting for Wi-Fi. Connect to carry on. Phone hotspots and other metered Wi-Fi are never used.',
+  no_wifi: 'Waiting for Wi-Fi. Connect to carry on. Metered Wi-Fi, such as most phone hotspots, is never used.',
   too_hot: 'Your phone is hot, so Loop is cooling down.',
   battery_low: 'Battery is below 15%. Plug in to carry on.',
   not_a_source: 'That link is not a DataRecycle source. Check it in settings.',
@@ -23,7 +23,7 @@ export const describeReason = (reason: string | null, phase?: Phase): string =>
 /** A speed test that fails has ended, so nothing is waiting or will carry on by itself. */
 const TEST_ERRORS: Partial<Record<Reason, string>> = {
   no_mobile_data: 'No mobile data. Turn it on, then check again. Roaming is never used.',
-  no_wifi: 'No Wi-Fi. Connect, then check again. Phone hotspots and other metered Wi-Fi are never used.',
+  no_wifi: 'No Wi-Fi. Connect, then check again. Metered Wi-Fi, such as most phone hotspots, is never used.',
   too_hot: 'Your phone is too hot to check the speed. Let it cool, then check again.',
   battery_low: 'Battery is below 15%. Plug in, then check again.',
 };

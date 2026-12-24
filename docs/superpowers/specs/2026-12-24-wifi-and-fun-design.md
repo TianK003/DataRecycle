@@ -10,8 +10,9 @@ need later.
 
 - **Network switch.** A big switch at the top of the home screen picks mobile data or Wi-Fi. A run keeps the network it
   started with, and the switch is locked while there is a run. The app never moves between networks by itself.
-- **Wi-Fi rules.** Same source link. Metered Wi-Fi, such as a phone hotspot, is refused: the run waits, like mobile data
-  does while roaming.
+- **Wi-Fi rules.** Same source link. Wi-Fi that Android knows to be metered, such as most phone hotspots, is refused: the run
+  waits, like mobile data does while roaming. The question before a run warns about hotspots, because Android does not
+  recognise all of them.
 - **Wi-Fi Loop.** Pastel blue with pink cheeks, and Wi-Fi waves instead of signal bars. Also in the notification.
 - **Question before a run.** It names the amount and the network, and says that the data is thrown away. **Carry on** does
   not ask again, because the user already agreed to that run.

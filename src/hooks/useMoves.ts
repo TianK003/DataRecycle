@@ -1,23 +1,55 @@
-import { useEffect, useState } from 'react';
-import { Animated, Easing, type EasingFunction } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Animated, Easing } from 'react-native';
 
 /** A target value and the milliseconds taken to get there. Moving to the same value is a pause. */
 export type Move = readonly [value: number, ms: number];
 
-const SMOOTH = Easing.inOut(Easing.quad);
+/** An animated number that can be interpolated further. */
+export type Motion = Animated.AnimatedInterpolation<number>;
 
-/** An animated value that repeats `moves`, or rests at 0 when there are none. Pass constants, not new arrays. */
-export function useMoves(moves: readonly Move[] | null, easing: EasingFunction = SMOOTH) {
-  const [value] = useState(() => new Animated.Value(0));
+/** Points on a curve that starts and ends gently, as [time, distance]. */
+const GENTLE = [[0.25, 0.125], [0.5, 0.5], [0.75, 0.875], [1, 1]] as const;
+const STEADY = [[1, 1]] as const;
+const REST = { ms: 0, inputRange: [0, 1], outputRange: [0, 0] };
+
+/** Turns moves that start from 0 into one curve over the whole length. */
+export function makeCurve(moves: readonly Move[], steady: boolean) {
+  const ms = moves.reduce((sum, [, duration]) => sum + duration, 0);
+  const inputRange = [0];
+  const outputRange = [0];
+  let start = 0;
+  let from = 0;
+  for (const [to, duration] of moves) {
+    for (const [time, distance] of steady ? STEADY : GENTLE) {
+      inputRange.push((start + duration * time) / ms);
+      outputRange.push(from + (to - from) * distance);
+    }
+    start += duration;
+    from = to;
+  }
+  return { ms, inputRange, outputRange };
+}
+
+/**
+ * A number that repeats `moves`, or rests at 0 when there are none. Pass constants, not new arrays. The whole loop is one
+ * native animation: a sequence would go through JavaScript on every round, which stutters and lets loops drift apart.
+ */
+export function useMoves(moves: readonly Move[] | null, steady = false): Motion {
+  const [time] = useState(() => new Animated.Value(0));
+  const curve = useMemo(() => (moves ? makeCurve(moves, steady) : REST), [moves, steady]);
+
   useEffect(() => {
-    value.setValue(0);
-    if (!moves) return;
-    const steps = moves.map(([toValue, duration]) =>
-      Animated.timing(value, { toValue, duration, easing, useNativeDriver: true }),
+    time.setValue(0);
+    if (curve.ms === 0) return;
+    const loop = Animated.loop(
+      Animated.timing(time, { toValue: 1, duration: curve.ms, easing: Easing.linear, useNativeDriver: true }),
     );
-    const loop = Animated.loop(Animated.sequence(steps));
     loop.start();
     return () => loop.stop();
-  }, [moves, easing, value]);
-  return value;
+  }, [curve, time]);
+
+  return useMemo(() => {
+    const { inputRange, outputRange } = curve;
+    return time.interpolate({ inputRange, outputRange });
+  }, [curve, time]);
 }

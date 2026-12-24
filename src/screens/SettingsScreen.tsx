@@ -76,8 +76,9 @@ export function SettingsScreen({ settings, onChange, onClose }: Props) {
         />
 
         <Text style={styles.hint}>
-          DataRecycle never uses roaming, phone hotspots or other metered Wi-Fi. It pauses if your phone gets hot and stops
-          when the battery drops below 15%. Restarting your phone resets everything here except the source link.
+          DataRecycle never uses roaming or Wi-Fi that Android knows to be metered, such as most phone hotspots. It pauses
+          if your phone gets hot and stops when the battery drops below 15%. Restarting your phone resets everything here
+          except the source link.
         </Text>
         <Button label="Done" network={settings.network} onPress={onClose} />
       </ScrollView>

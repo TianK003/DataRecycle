@@ -16,26 +16,32 @@ type Shower = {
   sizes: readonly [number, number];
   /** Width of the area the pieces come from. */
   spread: number;
+  /** Width in the middle of that area where none start. */
+  gap?: number;
   /** Height they start at. */
   top: number;
 };
 
-/** Loop gets these in turn. Counts must not be a multiple of 11, see makePieces. */
+/** Loop gets these in turn. Counts must not be a multiple of 7 or 11, see makePieces. */
 export const SHOWERS: readonly Shower[] = [
   { count: 8, fallMs: 900, sizes: [12, 12], spread: 180, top: 0 }, // Drizzle
   { count: 16, fallMs: 620, sizes: [7, 12], spread: 230, top: -10 }, // Downpour
   { count: 3, fallMs: 1300, sizes: [26, 32], spread: 70, top: -20 }, // Big chunks
-  { count: 10, fallMs: 1000, sizes: [9, 15], spread: 340, top: 60 }, // From the sides
+  { count: 10, fallMs: 1000, sizes: [9, 15], spread: 360, gap: 230, top: 60 }, // From the sides
 ];
 
 type Piece = { x: number; delay: number; size: number; round: boolean; color: string; turn: number };
 
-export const makePieces = ({ count, fallMs, sizes, spread }: Shower): Piece[] =>
+/** Places a piece from -0.5 (far left) to 0.5 (far right), outside the gap. */
+const leaveGap = (place: number, spread: number, gap: number) =>
+  place * (spread - gap) + (Math.sign(place) * gap) / 2;
+
+export const makePieces = ({ count, fallMs, sizes, spread, gap = 0 }: Shower): Piece[] =>
   Array.from({ length: count }, (_, i) => ({
-    // Spreads pieces evenly but out of order, so they do not fall as a neat row. 11 shares no factor with the counts
-    // used here, so no two pieces get the same place.
-    x: (((i * 11) % count) / (count - 1) - 0.5) * spread,
-    delay: ((i * 5) % count) * (fallMs / count),
+    // Spreads pieces evenly but out of order, so they do not fall as a neat row. 7 and 11 share no factor with the
+    // counts used here, so no two pieces get the same place or the same moment.
+    x: leaveGap(((i * 11) % count) / (count - 1) - 0.5, spread, gap),
+    delay: ((i * 7) % count) * (fallMs / count),
     size: sizes[0] + ((i * 3) % 4) * ((sizes[1] - sizes[0]) / 3),
     round: i % 3 === 2,
     color: PALETTE[i % PALETTE.length],
@@ -82,13 +88,14 @@ export function DataRain() {
   const [fade] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (reducedMotion) return;
     const to = (toValue: number) => Animated.timing(fade, { toValue, duration: FADE_MS, useNativeDriver: true });
     const animation = Animated.sequence([to(1), Animated.delay(SHOWER_MS), to(0)]);
     animation.start(({ finished }) => {
       if (finished) setTurn(turn + 1);
     });
     return () => animation.stop();
-  }, [turn, fade]);
+  }, [turn, fade, reducedMotion]);
 
   if (reducedMotion) return null;
   const shower = SHOWERS[turn % SHOWERS.length];

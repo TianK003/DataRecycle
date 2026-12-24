@@ -14,7 +14,6 @@
 | 6 | Screen off during a run | Pass, but only checked for a short time |
 | 7 | Turn mobile data off, then on, with and without Wi-Fi | Pass. Waits, then carries on by itself |
 | 8 | Swipe the app away | Pass. Carries on |
-| 9 | Restart the phone during a run | Pass. Offers "Carry on" at the right amount |
 | 10 | Stop, then carry on | Pass. Same amount and speed limit |
 | 11 | "Remove animations" | Pass. Loop freezes at once. Particles not checked separately |
 | 12 | Notification in light and dark mode, with large text | Pass. All four eating frames play |
@@ -22,6 +21,14 @@
 | - | Change the source's key during a run | Pass. Fails with a reason, then carries on with the new link |
 | - | Update the app during a run | Pass. Carries on by itself |
 | - | Overheating and battery at 14%, simulated | Pass. Pauses, and stops |
+| - | Wi-Fi: check speed and run with mobile data on | Pass. 0 MB over mobile data. Loop is blue in the app and the notification |
+| - | Turn Wi-Fi off during a Wi-Fi run, with 5G available | Pass. Waits, uses no mobile data, and carries on when Wi-Fi is back |
+| - | Mark the Wi-Fi as metered during a run | Pass. Waits, then carries on once it is unmetered |
+| - | Mobile run of 1 GB with Wi-Fi on | Pass. 1,013 MB over mobile data, 0.4 MB over Wi-Fi |
+| - | Restart the phone during a run | Pass. The run and settings are gone, the link and statistics are kept |
+| - | Update from the first test build with an unfinished run | Pass. The run is still there, as a mobile data run |
+| - | Statistics after two runs | Pass. They match what the runs used |
+| - | Kart, data rain and confetti | Pass. About 60 frames a second |
 
 Not tested here: roaming (the emulator does not simulate it), a VPN, Android 8 to 15, runs longer than 15 minutes, and how
 the carrier counts the data.

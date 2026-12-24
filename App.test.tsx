@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { KeyboardAvoidingView, PermissionsAndroid, Platform } from 'react-native';
 import App from './App';
 import BurnEngine, { type BurnStatus } from './modules/burn-engine';
 
@@ -309,4 +309,13 @@ it('tells screen readers about changes, but not about the counting', async () =>
 
   await act(() => emit(RUNNING));
   expect(live('25.0 GB of 50.0 GB')).toBeUndefined();
+});
+
+it('puts the source link first and keeps it clear of the keyboard', async () => {
+  const avoiding = jest.spyOn(KeyboardAvoidingView.prototype, 'render');
+  await render(<App />);
+  await press('Settings');
+  const page = JSON.stringify(screen.toJSON());
+  expect(page.indexOf('Source link')).toBeLessThan(page.indexOf('How much to use'));
+  expect(avoiding.mock.contexts[0]).toMatchObject({ props: { behavior: 'padding' } });
 });

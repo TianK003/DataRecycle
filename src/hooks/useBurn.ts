@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
-import BurnEngine, { type BurnStatus, type SpeedResult } from '../../modules/burn-engine';
-import { describeReason } from '../domain/messages';
+import BurnEngine, { type BurnStatus } from '../../modules/burn-engine';
+import { describeReason, describeTestError } from '../domain/messages';
 import { makePlan, type Plan } from '../domain/plan';
 import type { Settings } from '../domain/settings';
 import { gbToBytes } from '../domain/units';
@@ -11,68 +11,97 @@ const CONNECTIONS = 4;
 /** Connects the screens to the native engine. */
 export function useBurn(settings: Settings) {
   const [status, setStatus] = useState<BurnStatus>(() => BurnEngine.getStatus());
-  const [speed, setSpeed] = useState<SpeedResult | null>(null);
+  const [measured, setMeasured] = useState<{ sourceUrl: string; bytesPerSecond: number } | null>(null);
+  /** Data used by speed tests since the last run started or was discarded. It counts towards the next run. */
+  const [testBytes, setTestBytes] = useState(0);
   const [measuring, setMeasuring] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  // State is too slow to stop a double tap, so this is checked as well.
+  const launching = useRef(false);
 
   useEffect(() => {
     const subscription = BurnEngine.addListener('onStatus', setStatus);
     return () => subscription.remove();
   }, []);
 
-  const plan: Plan | null = speed ? makePlan(settings, speed.bytesPerSecond, speed.usedBytes) : null;
+  // A speed measured for another source says nothing about this one.
+  const speed = measured?.sourceUrl === settings.sourceUrl ? measured : null;
+  const plan: Plan | null = speed ? makePlan(settings, speed.bytesPerSecond, testBytes) : null;
+
+  function forgetTests() {
+    setMeasured(null);
+    setTestBytes(0);
+  }
 
   async function measure() {
     setError(null);
     setMeasuring(true);
+    const { sourceUrl } = settings;
     try {
-      setSpeed(await BurnEngine.measureSpeed(settings.sourceUrl, gbToBytes(settings.targetGb)));
+      const result = await BurnEngine.measureSpeed(sourceUrl, gbToBytes(settings.targetGb));
+      setMeasured({ sourceUrl, bytesPerSecond: result.bytesPerSecond });
+      setTestBytes((used) => used + result.usedBytes);
     } catch (e) {
-      setError(describeReason((e as { code?: string }).code ?? null));
+      setError(describeTestError((e as { code?: string }).code ?? null));
     } finally {
       setMeasuring(false);
     }
   }
 
   async function launch(action: () => void) {
+    if (launching.current) return;
+    launching.current = true;
+    setStarting(true);
     setError(null);
-    if (Platform.OS === 'android' && Platform.Version >= 33) {
-      // The run works without it, but then there is no progress notification.
-      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
-    }
     try {
+      if (Platform.OS === 'android' && Platform.Version >= 33) {
+        // The run works without it, but then there is no progress notification.
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
+      }
       action();
+      // Do not wait for the first report to show what happened.
+      setStatus(BurnEngine.getStatus());
     } catch {
       setError(describeReason(null));
+    } finally {
+      launching.current = false;
+      setStarting(false);
     }
   }
 
   const start = () =>
     launch(() => {
-      if (!plan || !speed) return;
+      if (!plan) return;
       BurnEngine.start({
         sourceUrl: settings.sourceUrl,
         targetBytes: plan.targetBytes,
         maxBytesPerSecond: plan.limitBytesPerSecond,
         connections: CONNECTIONS,
-        initialBytes: speed.usedBytes,
+        initialBytes: testBytes,
       });
-      // The speed test now belongs to this run. The next run starts with a fresh test.
-      setSpeed(null);
+      // The speed tests now belong to this run. The next run starts with a fresh one.
+      forgetTests();
     });
 
-  const resume = () => launch(() => BurnEngine.resume());
+  const resume = () => launch(() => BurnEngine.resume(settings.sourceUrl));
 
   return {
     status,
     plan,
     speed,
+    testBytes,
     measuring,
+    starting,
     error,
+    clearError: () => setError(null),
     measure,
     start,
     resume,
     stop: () => BurnEngine.stop(),
-    discard: () => BurnEngine.discard(),
+    discard: () => {
+      BurnEngine.discard();
+      forgetTests();
+    },
   };
 }

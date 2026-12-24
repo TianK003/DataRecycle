@@ -27,7 +27,16 @@ npm run deploy
 npx wrangler secret put SOURCE_KEY
 ```
 
-Use a long random `SOURCE_KEY`. The link to paste into the app is `https://<your worker address>/?key=<SOURCE_KEY>`.
+The last command asks for the `SOURCE_KEY`. Make a long random one with this and paste it in:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))"
+```
+
+If you make a key some other way, use only letters and digits: symbols such as `+`, `&`, `#` and `%` change meaning
+inside a link, and the source then rejects the right key.
+
+The link to paste into the app is `https://<your worker address>/?key=<SOURCE_KEY>`.
 Keep it private: anyone who has it can use your source. Check that your host's terms allow this much traffic.
 
 ## Development

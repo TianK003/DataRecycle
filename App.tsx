@@ -14,6 +14,12 @@ export default function App() {
   const burn = useBurn(settings);
   const closeSettings = useCallback(() => setShowSettings(false), []);
 
+  function openSettings() {
+    // The error may be about something that is about to be fixed.
+    burn.clearError();
+    setShowSettings(true);
+  }
+
   function changeSettings(next: Settings) {
     setSettings(next);
     BurnEngine.saveSettings(JSON.stringify(next));
@@ -26,7 +32,7 @@ export default function App() {
         {showSettings ? (
           <SettingsScreen settings={settings} onChange={changeSettings} onClose={closeSettings} />
         ) : (
-          <HomeScreen settings={settings} burn={burn} onOpenSettings={() => setShowSettings(true)} />
+          <HomeScreen settings={settings} burn={burn} onOpenSettings={openSettings} />
         )}
       </SafeAreaView>
     </SafeAreaProvider>

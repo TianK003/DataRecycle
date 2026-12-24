@@ -102,15 +102,21 @@ export function HomeScreen({ settings, burn, onOpenSettings }: Props) {
   function renderActions() {
     if (active) return <Button label="Stop" onPress={stop} />;
     if (phase === 'done') return <Button label="Feed Loop again" onPress={discard} />;
+    const hasSource = isValidSourceUrl(settings.sourceUrl);
     if (phase === 'stopped' || phase === 'failed') {
       return (
         <>
-          <Button label="Carry on" onPress={resume} />
+          {hasSource ? (
+            <Button label="Carry on" onPress={resume} />
+          ) : (
+            <Button label="Add a source" onPress={onOpenSettings} />
+          )}
+          <Button label="Settings" kind="plain" onPress={onOpenSettings} />
           <Button label="Start over" kind="plain" onPress={discard} />
         </>
       );
     }
-    if (!isValidSourceUrl(settings.sourceUrl)) {
+    if (!hasSource) {
       return (
         <>
           <Text style={styles.detail}>Loop needs a data source before it can eat.</Text>

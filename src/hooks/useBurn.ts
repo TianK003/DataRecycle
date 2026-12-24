@@ -61,7 +61,7 @@ export function useBurn(settings: Settings) {
       setSpeed(null);
     });
 
-  const resume = () => launch(() => BurnEngine.resume());
+  const resume = () => launch(() => BurnEngine.resume(settings.sourceUrl));
 
   return {
     status,

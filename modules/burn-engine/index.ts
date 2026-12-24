@@ -35,13 +35,16 @@ export type SpeedResult = { bytesPerSecond: number; usedBytes: number };
 declare class BurnEngineModule extends NativeModule<{ onStatus: (status: BurnStatus) => void }> {
   getStatus(): BurnStatus;
   start(options: StartOptions): void;
-  /** Continues the latest unfinished run with its original target and speed limit. */
-  resume(): void;
+  /**
+   * Continues the latest unfinished run from the given source link. The target, speed limit, connections and used
+   * bytes stay as they were.
+   */
+  resume(sourceUrl: string): void;
   /** Stops the run but keeps it, so it can be continued. */
   stop(): void;
   /** Forgets the latest run, ready for a new one. */
   discard(): void;
-  /** Rejects with a Reason as the error code. */
+  /** Always rejects with a Reason as the error code. */
   measureSpeed(sourceUrl: string, maxBytes: number): Promise<SpeedResult>;
   loadSettings(): string | null;
   saveSettings(json: string): void;

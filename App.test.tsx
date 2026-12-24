@@ -106,5 +106,30 @@ it('offers to continue an interrupted run', async () => {
   await render(<App />);
   expect(screen.getByText(/Android paused the run/)).toBeTruthy();
   await press('Carry on');
-  expect(engine.resume).toHaveBeenCalled();
+  expect(engine.resume).toHaveBeenCalledWith(LINK);
+});
+
+const FAILED: BurnStatus = {
+  phase: 'failed', usedBytes: 40e9, targetBytes: 50e9, bytesPerSecond: 0, reason: 'source_rejected',
+};
+
+it.each(['stopped', 'failed'] as const)('carries on a %s run with a link fixed in settings', async (phase) => {
+  engine.getStatus.mockReturnValue({ ...FAILED, phase });
+  await render(<App />);
+  await press('Settings');
+  await fireEvent.changeText(screen.getByLabelText('Source link'), 'https://source.example/?key=new');
+  await press('Done');
+  await press('Carry on');
+  expect(engine.resume).toHaveBeenCalledWith('https://source.example/?key=new');
+  expect(engine.discard).not.toHaveBeenCalled();
+});
+
+it('asks for a source instead of carrying on without a valid link', async () => {
+  engine.loadSettings.mockReturnValue(null);
+  engine.getStatus.mockReturnValue(FAILED);
+  await render(<App />);
+  expect(screen.queryByRole('button', { name: 'Carry on' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
+  await press('Add a source');
+  expect(screen.getByLabelText('Source link')).toBeTruthy();
 });

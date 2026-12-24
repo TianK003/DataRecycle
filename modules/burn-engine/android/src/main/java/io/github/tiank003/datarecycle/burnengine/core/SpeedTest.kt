@@ -12,15 +12,20 @@ class SpeedTest(
   private val config: BurnConfig,
   private val source: TrafficSource,
   private val permit: () -> Permit,
+  private val systemCounter: () -> Long? = { null },
   private val durationMillis: Long = 8_000,
   private val tickMillis: Long = 250,
 ) {
   fun run(): SpeedResult {
     val latest = AtomicLong()
-    val meter = UsageMeter(initialBytes = 0) { null }
+    var waitingFor: Reason? = null
+    val meter = UsageMeter(initialBytes = 0, systemCounter)
     val engine = BurnEngine(
       config.copy(maxBytesPerSecond = null, initialBytes = 0), source, meter, permit,
-      onStatus = { if (it.phase == Phase.RUNNING && it.bytesPerSecond > 0) latest.set(it.bytesPerSecond) },
+      onStatus = {
+        if (it.phase == Phase.RUNNING && it.bytesPerSecond > 0) latest.set(it.bytesPerSecond)
+        if (!it.phase.isFinal) waitingFor = it.reason
+      },
       tickMillis = tickMillis,
       maxFailures = 3,
     )
@@ -35,9 +40,10 @@ class SpeedTest(
     }
     val result = engine.run()
     timer.interrupt()
-    if (result.usedBytes == 0L) {
-      val reason = result.reason
-      throw SpeedTestException(if (reason == null || reason == Reason.STOPPED_BY_SYSTEM) Reason.NO_MOBILE_DATA else reason)
+    if (meter.payloadBytes() == 0L) {
+      // Out of time: either the phone was waiting for something, or the source did not answer.
+      val timedOut = result.reason == null || result.reason == Reason.STOPPED_BY_SYSTEM
+      throw SpeedTestException(if (timedOut) waitingFor ?: Reason.SOURCE_UNREACHABLE else result.reason!!)
     }
     val average = (result.usedBytes * 1e9 / (System.nanoTime() - started)).toLong()
     return SpeedResult(if (latest.get() > 0) latest.get() else average, result.usedBytes)

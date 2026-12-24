@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import io.github.tiank003.datarecycle.burnengine.core.NotificationPace
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
@@ -20,7 +21,14 @@ class BurnForegroundService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val status = BurnController.currentStatus(this)
-    startForeground(BurnNotification.ID, BurnNotification.build(this, status))
+    try {
+      startForeground(BurnNotification.ID, BurnNotification.build(this, status))
+    } catch (e: IllegalStateException) {
+      // Android 12+ can refuse this when it restarts the service in the background. The saved run can be continued.
+      Log.w("BurnEngine", "Android refused to restart the run", e)
+      stopSelf(startId)
+      return START_NOT_STICKY
+    }
     val pace = NotificationPace(status)
     val notifications = getSystemService(NotificationManager::class.java)!!
     val end = RunEnd().also { ends.add(it) }

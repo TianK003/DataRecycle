@@ -14,18 +14,18 @@ class DevicePermit(context: Context, private val connector: CellularConnector) :
 
   override fun invoke(): Permit = when {
     !battery.isCharging && batteryPercent() in 1 until MIN_BATTERY_PERCENT -> Permit.Stop(Reason.BATTERY_LOW)
-    isTooHot() -> Permit.Wait(Reason.TOO_HOT)
+    isTooHot(power) -> Permit.Wait(Reason.TOO_HOT)
     !connector.isAvailable -> Permit.Wait(Reason.NO_MOBILE_DATA)
     else -> Permit.Go
   }
 
   private fun batteryPercent() = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
-  private fun isTooHot() =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-      power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
-
   companion object {
     const val MIN_BATTERY_PERCENT = 15
+
+    fun isTooHot(power: PowerManager) =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
   }
 }

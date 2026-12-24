@@ -10,19 +10,24 @@ import android.content.Context
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
-import io.github.tiank003.datarecycle.burnengine.core.BurnConfig
+import android.os.PowerManager
 import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
 import io.github.tiank003.datarecycle.burnengine.core.Phase
+import io.github.tiank003.datarecycle.burnengine.core.Reason
+import io.github.tiank003.datarecycle.burnengine.core.RunEnd
 import kotlin.concurrent.thread
 
 /** Android 14+: a user-initiated data transfer job, which has no fixed time limit. */
 @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class BurnJobService : JobService() {
+  private var current = RunEnd()
+
   override fun onStartJob(params: JobParameters): Boolean {
     show(params, BurnController.currentStatus(this).copy(phase = Phase.RUNNING))
+    val end = RunEnd().also { current = it }
     thread(name = "burn-job") {
       try {
-        BurnController.execute(applicationContext) { show(params, it) }
+        BurnController.execute(applicationContext, end) { show(params, it) }
       } finally {
         jobFinished(params, false)
       }
@@ -31,8 +36,19 @@ class BurnJobService : JobService() {
   }
 
   override fun onStopJob(params: JobParameters): Boolean {
-    BurnController.interrupt()
-    return params.stopReason != JobParameters.STOP_REASON_USER
+    when (params.stopReason) {
+      JobParameters.STOP_REASON_USER, JobParameters.STOP_REASON_CANCELLED_BY_APP ->
+        current.set(Phase.STOPPED, Reason.STOPPED_BY_USER)
+      JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY -> current.set(Phase.WAITING, Reason.NO_MOBILE_DATA)
+      // Android stops jobs at the same heat level where the engine pauses.
+      JobParameters.STOP_REASON_DEVICE_STATE -> {
+        val hot = DevicePermit.isTooHot(getSystemService(PowerManager::class.java)!!)
+        current.set(Phase.WAITING, if (hot) Reason.TOO_HOT else Reason.STOPPED_BY_SYSTEM)
+      }
+      else -> current.set(Phase.WAITING, Reason.STOPPED_BY_SYSTEM)
+    }
+    // Android starts a waiting run again by itself. One that had already ended stays ended.
+    return current.get()?.first == Phase.WAITING
   }
 
   private fun show(params: JobParameters, status: BurnStatus) = setNotification(
@@ -41,16 +57,24 @@ class BurnJobService : JobService() {
 
   companion object {
     private const val JOB_ID = 1
+    private const val RETRY_MILLIS = 10_000L
 
     fun cancel(context: Context) = context.getSystemService(JobScheduler::class.java)!!.cancel(JOB_ID)
 
-    fun schedule(context: Context, config: BurnConfig) {
-      // Any internet connection lets the job start. The connector itself insists on mobile data.
-      val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+    fun isQueued(context: Context) =
+      context.getSystemService(JobScheduler::class.java)!!.getPendingJob(JOB_ID) != null
+
+    fun schedule(context: Context) {
+      // Any internet connection lets the job start, even a VPN. The connector itself insists on mobile data.
+      val network = NetworkRequest.Builder()
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        .build()
+      // No size estimate: Android never starts a job that it thinks cannot finish in time.
       val job = JobInfo.Builder(JOB_ID, ComponentName(context, BurnJobService::class.java))
         .setUserInitiated(true)
         .setRequiredNetwork(network)
-        .setEstimatedNetworkBytes(maxOf(0, config.targetBytes - config.initialBytes), 0)
+        .setBackoffCriteria(RETRY_MILLIS, JobInfo.BACKOFF_POLICY_LINEAR)
         .build()
       val result = context.getSystemService(JobScheduler::class.java)!!.schedule(job)
       check(result == JobScheduler.RESULT_SUCCESS) { "Android refused to start the transfer" }

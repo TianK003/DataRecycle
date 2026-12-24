@@ -53,8 +53,8 @@ class BurnEngineModule : Module() {
       )
     }
 
-    Function("resume") {
-      BurnController.resume(context)
+    Function("resume") { sourceUrl: String ->
+      BurnController.resume(context, sourceUrl)
     }
 
     Function("stop") {

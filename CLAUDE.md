@@ -4,9 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 DataRecycle is an Android app that uses up a chosen amount of mobile data. The local folder may still be called `DataWaste`, the project's first name.
 
-## Status
+## Commands
 
-No app code yet (as of 2026-12-23). The design is in `docs/superpowers/specs/2026-12-23-burn-mode-design.md` and the task list in `docs/superpowers/plans/2026-12-23-burn-mode.md`. The user has approved them, with building to start on 2026-12-24 at the earliest. The plan's first task replaces this section with the real commands.
+```bash
+npm run check                                              # types, lint and app tests
+npx jest -t "part of a test name"                          # one app test
+npm run assets                                             # re-render icons from assets/source
+npm run prebuild                                           # generate android/ (never commit it)
+cd modules/burn-engine/core-tests && ./gradlew test        # engine tests, needs only a JDK
+cd modules/burn-engine/core-tests && ./gradlew test --tests '*respects the speed limit*'
+cd worker && npm test                                      # source tests
+```
+
+GitHub Actions compiles the Android code and builds the APK. The main development machine also has an Android SDK and an
+emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local builds.
 
 ## Product decisions
 
@@ -20,7 +31,7 @@ No app code yet (as of 2026-12-23). The design is in `docs/superpowers/specs/202
 - Expo SDK 58 (React Native, TypeScript) for the UI
 - A local Expo module in Kotlin, `modules/burn-engine`, for the engine. Use Modules API 1.0: 2.0 is in beta and documented for SDK 59+.
 - A Cloudflare Worker with R2, in `worker/`, as the data source
-- GitHub Actions builds the APK, because this machine has no Android SDK
+- GitHub Actions builds the APK
 
 ## Proposed architecture
 

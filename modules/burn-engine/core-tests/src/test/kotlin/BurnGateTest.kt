@@ -91,8 +91,11 @@ class BurnGateTest {
       sleep(5_000)
       assertEquals(0, running.get())
     }
+    val over = clock()
     waitFor { running.get() == 1 }
     assertEquals(2, starts.get())
+    // Without being told, the session would only look again after a minute.
+    assertTrue(clock() - over < 30_000, "waited ${clock() - over} ms")
   }
 
   @Test

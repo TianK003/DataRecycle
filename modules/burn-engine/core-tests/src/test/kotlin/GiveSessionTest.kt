@@ -300,6 +300,20 @@ class GiveSessionTest {
   }
 
   @Test
+  fun `saves before it stops a cause, because stopping can take long`() {
+    speed = 10
+    var unsaved: Long? = null
+    val session = session(newCause = { object : FakeCause() {
+      override fun stop() {
+        unsaved = counter - 5_000_000 - stats.wifiBytes
+        super.stop()
+      }
+    } })
+    session.runUntil(5_300)
+    assertEquals(0, unsaved)
+  }
+
+  @Test
   fun `rests without saving again and again`() {
     device = device.copy(network = null)
     session().runUntil(3_600_000)

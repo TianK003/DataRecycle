@@ -13,7 +13,7 @@ object GiveCauses {
   fun create(context: Context, options: GiveOptions, bytesLeft: (NetworkKind) -> Long): GiveCause = when (options.cause) {
     Cause.RELAY -> NotBuiltYet
 
-    Cause.SCIENCE -> NotBuiltYet
+    Cause.SCIENCE -> scienceCause(context, bytesLeft)
 
     Cause.LIBRARY -> NotBuiltYet
   }

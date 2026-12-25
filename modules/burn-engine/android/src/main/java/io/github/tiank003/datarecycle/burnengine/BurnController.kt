@@ -151,35 +151,39 @@ object BurnController {
       return config.status(phase, reason)
     }
     val tally = RunTally(config.initialBytes)
-    return NetworkConnector(context, config.network).use { connector ->
-      BurnEngine(
-        config, DownloadSource(url, connector), UsageMeter(config.initialBytes, ::appTraffic),
-        DevicePermit(context, connector),
-        onStatus = {
-          store.saveUsedBytes(it.usedBytes)
-          val usage = tally.next(it)
-          store.changeStats { stats -> stats.plus(config.network, usage, runBytes = it.usedBytes) }
-          // The end is reported when the service is done with the run, so that it can be continued at once.
-          if (!end.isSet) {
-            publish(it)
-            onStatus(it)
-          }
-        },
-        end = end,
-      ).run()
+    return GiveController.whileBurning(context) {
+      NetworkConnector(context, config.network).use { connector ->
+        BurnEngine(
+          config, DownloadSource(url, connector), UsageMeter(config.initialBytes, ::appTraffic),
+          DevicePermit(context, connector),
+          onStatus = {
+            store.saveUsedBytes(it.usedBytes)
+            val usage = tally.next(it)
+            store.changeStats { stats -> stats.plus(config.network, usage, runBytes = it.usedBytes) }
+            // The end is reported when the service is done with the run, so that it can be continued at once.
+            if (!end.isSet) {
+              publish(it)
+              onStatus(it)
+            }
+          },
+          end = end,
+        ).run()
+      }
     }
   }
 
   fun measureSpeed(context: Context, sourceUrl: String, maxBytes: Long, network: NetworkKind): SpeedResult {
     check(active == null) { "A run is already active" }
     val config = BurnConfig(sourceUrl, minOf(maxBytes, SPEED_TEST_MAX_BYTES), null, connections = 4, network = network)
-    val started = System.nanoTime()
-    val result = NetworkConnector(context, network).use { connector ->
-      SpeedTest(config, DownloadSource(URL(sourceUrl), connector), DevicePermit(context, connector), ::appTraffic).run()
+    return GiveController.whileBurning(context) {
+      val started = System.nanoTime()
+      val result = NetworkConnector(context, network).use { connector ->
+        SpeedTest(config, DownloadSource(URL(sourceUrl), connector), DevicePermit(context, connector), ::appTraffic).run()
+      }
+      val usage = Usage(result.usedBytes, (System.nanoTime() - started) / 1_000_000)
+      RunStore(context).changeStats { it.plus(network, usage) }
+      result
     }
-    val usage = Usage(result.usedBytes, (System.nanoTime() - started) / 1_000_000)
-    RunStore(context).changeStats { it.plus(network, usage) }
-    return result
   }
 
   /** Android's own count of the app's traffic, or null when the phone does not keep one. */

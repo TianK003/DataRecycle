@@ -1,6 +1,9 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["io.github.tiank003.datarecycle.burnengine.BurnEngineModule"]
+    "modules": [
+      "io.github.tiank003.datarecycle.burnengine.BurnEngineModule",
+      "io.github.tiank003.datarecycle.burnengine.GiveModule"
+    ]
   }
 }

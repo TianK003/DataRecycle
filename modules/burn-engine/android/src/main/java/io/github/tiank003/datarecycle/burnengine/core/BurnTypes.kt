@@ -89,6 +89,9 @@ data class BurnStatus(
   val reason: Reason? = null,
   val network: NetworkKind = NetworkKind.MOBILE,
 ) {
+  /** What the notification pictures. */
+  val scene: Any get() = phase to reason
+
   companion object {
     val IDLE = BurnStatus(Phase.IDLE, 0, 0, 0)
   }

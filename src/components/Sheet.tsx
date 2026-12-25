@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NetworkKind } from '../../modules/burn-engine';
+import { useScreenChange } from '../hooks/useScreenChange';
 import { colors } from '../theme';
 import { Button } from './Controls';
 
@@ -17,6 +18,7 @@ type Props = {
 
 /** A question at the bottom of the screen. Matches ConfirmSheet, which asks before a Burn run. */
 export function Sheet({ title, lines = [], confirm, onConfirm, onClose, network, children }: Props) {
+  useScreenChange();
   return (
     <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <View style={styles.backdrop}>

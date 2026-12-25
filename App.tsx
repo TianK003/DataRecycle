@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
+import { View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import BurnEngine, { type NetworkKind } from './modules/burn-engine';
 import GiveEngine, { type Cause } from './modules/burn-engine/give';
@@ -7,6 +8,7 @@ import { networkInUse } from './src/domain/causes';
 import { parseSettings, type Settings } from './src/domain/settings';
 import { useBurn } from './src/hooks/useBurn';
 import { useGive } from './src/hooks/useGive';
+import { isTooSoon, useScreenChange } from './src/hooks/useScreenChange';
 import { AgreementScreen } from './src/screens/AgreementScreen';
 import { GiveSettingsScreen } from './src/screens/GiveSettingsScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -23,6 +25,8 @@ export default function App() {
   const [floor, setFloor] = useState<'house' | 'burn'>(burn.status.phase === 'idle' ? 'house' : 'burn');
   /** What is open on top of that. A cause stands for its agreement. */
   const [open, setOpen] = useState<'settings' | 'stats' | Cause | null>(null);
+  // The house changes shape with the active cause.
+  useScreenChange([floor, open, give.status.phase === 'off' ? null : give.status.cause].join());
   const close = useCallback(() => setOpen(null), []);
   const goToHouse = useCallback(() => setFloor('house'), []);
   // A run keeps its own network, whatever the switch says.
@@ -97,7 +101,9 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
         <StatusBar style="dark" />
-        {renderScreen()}
+        <View style={{ flex: 1 }} onStartShouldSetResponderCapture={isTooSoon}>
+          {renderScreen()}
+        </View>
       </SafeAreaView>
     </SafeAreaProvider>
   );

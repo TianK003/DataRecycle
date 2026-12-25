@@ -9,6 +9,7 @@ private const val AVERAGE_WAIT = 6 * 60 * MINUTE
 private const val SHORTEST_WAIT = 36 * MINUTE
 private const val LONGEST_WAIT = 15 * 60 * MINUTE
 private const val TESTS_A_DAY = 4
+private const val LATEST_START = 30 * MINUTE
 
 /**
  * When to run the next speed test, in milliseconds since 1970. As M-Lab asks: random exponential waits averaging 6 hours,
@@ -30,6 +31,12 @@ fun isTestAllowed(now: Long, earlier: List<Long>): Boolean {
   val recent = recentTests(now, earlier)
   return recent.size < TESTS_A_DAY && recent.all { it <= now - SHORTEST_WAIT }
 }
+
+/**
+ * Whether a test missed its time, because the phone was offline or asleep. Running it anyway would bunch the tests up at
+ * moments such as waking up or coming home.
+ */
+fun isTestLate(now: Long, dueAt: Long) = now - dueAt > LATEST_START
 
 /**
  * The tests that still count. Times after now come from a clock that was set back. They count too, unless they are so far

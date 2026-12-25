@@ -8,19 +8,26 @@ import android.content.ComponentName
 import android.content.Context
 import io.github.tiank003.datarecycle.burnengine.LoopNotification.manager
 import io.github.tiank003.datarecycle.burnengine.core.give.GivePhase
+import io.github.tiank003.datarecycle.burnengine.core.give.NextTest
+import io.github.tiank003.datarecycle.burnengine.core.give.isTestLate
 import io.github.tiank003.datarecycle.burnengine.core.give.nextTestAt
 import kotlin.random.Random
 
 /** Runs one speed test for research, then schedules the next. */
 class ScienceJob : JobService() {
-  private var isNextPlanned = false
+  private lateinit var next: NextTest
 
   override fun onStartJob(params: JobParameters): Boolean {
-    isNextPlanned = false
+    val next = NextTest { GiveController.scheduleTest(applicationContext) }.also { this.next = it }
+    val now = System.currentTimeMillis()
+    if (isTestLate(now, dueAt = GiveStore(this).nextTestAt ?: now)) {
+      next.plan()
+      return false
+    }
     showNotification()
     GiveController.runOneTest(applicationContext) {
       manager(applicationContext).cancel(GiveNotification.ID)
-      planNext()
+      next.plan()
       jobFinished(params, false)
     }
     return true
@@ -30,7 +37,7 @@ class ScienceJob : JobService() {
   override fun onStopJob(params: JobParameters): Boolean {
     GiveController.stopTest()
     // Not left to the end of the test, because Android may kill the app before that.
-    planNext()
+    next.plan()
     // Android's own retry would come within a minute.
     return false
   }
@@ -41,13 +48,6 @@ class ScienceJob : JobService() {
     if (status.phase != GivePhase.READY) return
     val testing = status.copy(phase = GivePhase.GIVING, helpingNow = 1)
     manager(this).notify(GiveNotification.ID, GiveNotification.build(this, testing))
-  }
-
-  @Synchronized
-  private fun planNext() {
-    if (isNextPlanned) return
-    isNextPlanned = true
-    GiveController.scheduleTest(applicationContext)
   }
 
   companion object {
@@ -63,8 +63,9 @@ class ScienceJob : JobService() {
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
         .setMinimumLatency(at - now)
         .build()
-      check(scheduler(context).schedule(job) == JobScheduler.RESULT_SUCCESS) { "Android refused to plan the test" }
-      store.nextTestAt = at
+      val isPlanned = scheduler(context).schedule(job) == JobScheduler.RESULT_SUCCESS
+      store.nextTestAt = at.takeIf { isPlanned }
+      check(isPlanned) { "Android refused to plan the test" }
     }
 
     fun cancel(context: Context) {

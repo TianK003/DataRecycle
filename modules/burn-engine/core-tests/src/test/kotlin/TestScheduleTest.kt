@@ -1,4 +1,5 @@
 import io.github.tiank003.datarecycle.burnengine.core.give.isTestAllowed
+import io.github.tiank003.datarecycle.burnengine.core.give.isTestLate
 import io.github.tiank003.datarecycle.burnengine.core.give.nextTestAt
 import kotlin.random.Random
 import kotlin.test.Test
@@ -58,6 +59,14 @@ class TestScheduleTest {
   @Test
   fun `allows every test at its planned time`() {
     for (i in times.indices) assertTrue(isTestAllowed(times[i], times.subList(maxOf(0, i - 10), i)))
+  }
+
+  @Test
+  fun `a test is late after half an hour`() {
+    val due = 100 * DAY
+    assertFalse(isTestLate(due - HOUR, due))
+    assertFalse(isTestLate(due + 30 * MINUTE, due))
+    assertTrue(isTestLate(due + 31 * MINUTE, due))
   }
 
   @Test

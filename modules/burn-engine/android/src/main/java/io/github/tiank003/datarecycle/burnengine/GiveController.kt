@@ -57,7 +57,10 @@ object GiveController {
 
   /** Keeps new choices for the next start, without starting anything. */
   @Synchronized
-  fun saveOptions(context: Context, options: GiveOptions) = GiveStore(context).saveOptions(options)
+  fun saveOptions(context: Context, options: GiveOptions) {
+    GiveStore(context).saveOptions(options)
+    publishWithoutSession(context)
+  }
 
   @Synchronized
   fun start(context: Context, options: GiveOptions) {
@@ -124,14 +127,14 @@ object GiveController {
   /** Gives on the calling thread until the user stops it, picks science, or the service is gone. Called by [GiveService]. */
   fun serve(context: Context, isAlive: () -> Boolean, onStatus: (GiveStatus) -> Unit) = synchronized(runLock) {
     fun pick(store: GiveStore) =
-      store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.isRestarted }.also { serving = it != null }
+      store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.isRestarted }
     while (true) {
       try {
-        if (!runSession(context, onStatus, ::pick)) break
+        if (!runSession(context, onStatus) { store -> pick(store).also { serving = it != null } }) break
       } catch (e: Exception) {
         Log.e("GiveEngine", "Giving crashed", e)
         // Not again at once, in case the same thing happens again.
-        for (second in 1..60) if (isAlive() && GiveStore(context).active != null) SystemClock.sleep(1_000)
+        for (second in 1..60) if (pick(GiveStore(context)) != null) SystemClock.sleep(1_000)
       }
     }
   }

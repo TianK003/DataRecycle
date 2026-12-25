@@ -85,6 +85,8 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
   const glance = useMoves(still ? null : mood === 'hungry' ? GLANCE : eating ? FOLLOW_FOOD : null);
   const chew = useMoves(eating ? CHEW : null);
   const signal = useMoves(eating || ((mood === 'racing' || mood === 'helping') && !still) ? SIGNAL : null);
+  // Loop helps for hours, so the signal jumps less, and the outer wave stays clear of the inner one.
+  const [outer, inner] = mood === 'helping' ? [0.75, 0.85] : [0.5, 1.15];
   const [poke] = useState(() => new Animated.Value(0));
 
   function handlePress() {
@@ -124,7 +126,7 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
           <Layer origin="92%" transform={pose}>
             {wears?.behind && <Clothes shapes={wears.behind(look.body, look.feet)} />}
             {/* Signal bars, or Wi-Fi waves, jump like a strong connection while Loop eats. */}
-            <Layer origin="23%" transform={[{ scaleY: between(signal, 1, 0.5) }]}>
+            <Layer origin="23%" transform={[{ scaleY: between(signal, 1, outer) }]}>
               <Art>
                 {network === 'wifi' ? (
                   <Path d="M75 11 Q100 -5 125 11" {...LINE} />
@@ -137,7 +139,7 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
               </Art>
               {network === 'mobile' && wears?.outerBars && <Clothes shapes={wears.outerBars} />}
             </Layer>
-            <Layer origin="23%" transform={[{ scaleY: between(signal, eating ? 0.6 : 1, 1.15) }]}>
+            <Layer origin="23%" transform={[{ scaleY: between(signal, eating ? 0.6 : 1, inner) }]}>
               <Art>
                 {network === 'wifi' ? (
                   <>

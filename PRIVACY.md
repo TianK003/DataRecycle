@@ -26,8 +26,9 @@ Nothing in Give mode starts before you have read what a cause does and agreed to
 ### Open internet relay (Snowflake, by the Tor Project)
 
 - Your phone passes on encrypted traffic between people in censored countries and the Tor network. You cannot see what it is.
-- Your IP address is visible to Tor's matching server, to servers that help two devices find each other, to the Tor server that
-  the traffic goes to and to the person you help. Websites that this person visits do not see it.
+- Your IP address is visible to Tor's matching server, to servers that help two devices find each other (run by Google and
+  BlackBerry), to the Tor server that the traffic goes to and to the person you help. Websites that this person visits do not
+  see it.
 - The app counts how many people you helped. It does not store who they are or where they are from.
 - More: [snowflake.torproject.org](https://snowflake.torproject.org/)
 

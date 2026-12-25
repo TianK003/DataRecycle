@@ -57,7 +57,8 @@ The engine keeps the statistics, so they stay right while the app is closed. Loo
 
 For Give mode:
 
-- A volunteer relay carries roughly 0.7 GB a day, less on mobile data. This is worked out from Tor's figures, not measured.
+- A volunteer relay is very uneven: about 0.7 GB a day on average by Tor's figures, but one busy person used 20 MB a minute in a
+  test. Android counts about 2.5 times what Snowflake reports.
 - `com.netzarchitekten:IPtProxy` contains GPL-3 code, which conflicts with the app's licence. The relay uses Snowflake's own
   BSD-3 proxy library instead. An app can include only one gomobile library.
 - `bindProcessToNetwork` does not affect Go code, because Go does not open its connections through Android's C library.

@@ -22,15 +22,17 @@ One cause is active at a time. The daily figures are estimates.
 |---|---|---|---|
 | Project | Snowflake (Tor) | M-Lab ndt7 speed tests | Kiwix files over BitTorrent |
 | Helps | People in censored countries reach Tor | Researchers study internet quality | People get offline Wikipedia and medical guides |
-| Data a day | 0.7 GB, less on mobile | 0.5 GB at 60 Mbps, several GB on very fast lines | 0.05-0.5 GB |
+| Data a day | Very uneven: from almost nothing to several GB | 0.5 GB at 60 Mbps, several GB on very fast lines | 0.05-0.5 GB |
 | Built with | Own small library around Snowflake's BSD-3 code | Own Kotlin client on OkHttp (Apache-2.0) | jlibtorrent (MIT) |
 | Runs as | Foreground service | Scheduled job, without a permanent notification | Foreground service |
-| The agreement says | Tor's matching server, the person helped and the internet provider see the IP address. Websites do not | The IP address and results are published | The IP address and the shared files are public. Some carriers ban BitTorrent, even for legal files |
+| The agreement says | Tor's servers, the person helped, servers of Google and BlackBerry that connect the two, and the internet provider see the IP address. Websites do not. One busy person can use about 1 GB an hour | The IP address and results are published | The IP address and the shared files are public. Some carriers ban BitTorrent, even for legal files |
 
 ### Rules per cause
 
 - **Relay:** off when the SIM or network country is IR, AF, CN, RU, BY, TM or MM, with a warning in HK. One person at a time
-  on mobile data, five on Wi-Fi. At least 30 seconds between two runs, because Snowflake can crash when restarted quickly.
+  on mobile data, five on Wi-Fi. A new run starts only once the library reports that the old one is really over, because
+  Snowflake can crash when restarted before that. It uses only the connection that the phone is using, and the library's log is
+  thrown away, because it contains the addresses of the people helped.
 - **Science:** at most 4 tests in any 24 hours, after random exponential waits averaging 6 hours, between 36 minutes and 15
   hours. That is about 3 a day. A test that is due while Loop rests is skipped, and a new wait is drawn. A test is never cut
   short to save data, because M-Lab would store a wrong speed. Instead it starts only with 350 MB of allowance left, and

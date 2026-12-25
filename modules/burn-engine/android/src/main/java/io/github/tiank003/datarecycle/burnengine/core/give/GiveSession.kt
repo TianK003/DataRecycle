@@ -39,6 +39,9 @@ class GiveSession(
   @Volatile private var run: Run? = null
   @Volatile private var ended = false
 
+  /** [end] was called, although [run] may still be stopping the cause. */
+  val isEnding: Boolean get() = ended
+
   private val napLock = Any()
   private var napping: Thread? = null
   private var woken = false
@@ -307,21 +310,21 @@ class GiveSession(
     }
   }
 
-  private companion object {
-    const val RUNNING_TICK_MILLIS = 2_000L
-    const val RESTING_TICK_MILLIS = 60_000L
-    const val REPORT_MILLIS = 500L
-    const val SAVE_MILLIS = 10_000L
-
+  companion object {
     /** How long work that must not be cut short may still take. */
     const val FINISH_MILLIS = 30_000L
 
+    private const val RUNNING_TICK_MILLIS = 2_000L
+    private const val RESTING_TICK_MILLIS = 60_000L
+    private const val REPORT_MILLIS = 500L
+    private const val SAVE_MILLIS = 10_000L
+
     /** Newer Android versions answer from a cache, so their count can be a second old. */
-    const val COUNTER_LAG_MILLIS = 1_500L
+    private const val COUNTER_LAG_MILLIS = 1_500L
 
-    val RETRY_MILLIS = listOf(1, 2, 5, 15, 30).map { it * 60_000L }
+    private val RETRY_MILLIS = listOf(1, 2, 5, 15, 30).map { it * 60_000L }
 
-    operator fun GiveStats.plus(new: GiveStats) = GiveStats(
+    private operator fun GiveStats.plus(new: GiveStats) = GiveStats(
       mobileBytes = mobileBytes + new.mobileBytes,
       wifiBytes = wifiBytes + new.wifiBytes,
       peopleHelped = peopleHelped + new.peopleHelped,

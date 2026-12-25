@@ -55,6 +55,10 @@ object GiveController {
 
   fun agreements(context: Context): Set<Cause> = GiveStore(context).agreements
 
+  /** Keeps new choices for the next start, without starting anything. */
+  @Synchronized
+  fun saveOptions(context: Context, options: GiveOptions) = GiveStore(context).saveOptions(options)
+
   @Synchronized
   fun start(context: Context, options: GiveOptions) {
     val store = GiveStore(context)

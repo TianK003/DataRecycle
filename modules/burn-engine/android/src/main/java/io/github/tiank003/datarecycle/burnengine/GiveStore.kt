@@ -38,13 +38,14 @@ class GiveStore(context: Context) {
       }
     }
 
-  /** The options while Give mode is on, otherwise null. */
-  val active: GiveOptions? get() = if (prefs.getBoolean("on", false)) options else null
+  /** The options while Give mode is on, otherwise null. A cause is never active without the user's agreement. */
+  val active: GiveOptions?
+    get() = if (prefs.getBoolean("on", false)) options?.takeIf { it.cause in agreements } else null
 
   /** The phone has restarted since the user last started Give mode or carried on. */
   val isRestarted: Boolean get() = prefs.getInt("bootCount", bootCount) != bootCount
 
-  fun turnOn(options: GiveOptions) {
+  fun saveOptions(options: GiveOptions) {
     val json = JSONObject()
       .put("cause", options.cause.id)
       .put("mobileBytes", options.mobileBytes)
@@ -52,7 +53,13 @@ class GiveStore(context: Context) {
       .put("renewalDay", options.renewalDay)
       .put("onlyCharging", options.onlyCharging)
       .put("shelfBytes", options.shelfBytes)
-    prefs.edit().putString("options", json.toString()).putBoolean("on", true).putInt("bootCount", bootCount).commit()
+    prefs.edit().putString("options", json.toString()).commit()
+  }
+
+  /** Also accepts a phone restart, because the user has just decided. */
+  fun turnOn(options: GiveOptions) {
+    saveOptions(options)
+    prefs.edit().putBoolean("on", true).putInt("bootCount", bootCount).commit()
   }
 
   fun turnOff() {

@@ -66,6 +66,8 @@ declare class GiveEngineModule extends NativeModule<{ onGiveStatus: (status: Giv
   /** The latest choices, also while Give mode is off. null before the first start. */
   getOptions(): GiveOptions | null;
   getStats(): GiveStats;
+  /** Keeps new choices without starting anything. While Give mode is on, use `start` instead. */
+  saveOptions(options: GiveOptions): void;
   /** Starts, or carries on with new options. Throws when the cause has not been agreed to. */
   start(options: GiveOptions): void;
   stop(): void;

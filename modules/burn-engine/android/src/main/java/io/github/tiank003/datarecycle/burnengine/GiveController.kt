@@ -2,6 +2,8 @@ package io.github.tiank003.datarecycle.burnengine
 
 import android.app.job.JobScheduler
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
@@ -39,7 +41,9 @@ object GiveController {
   @Volatile private var latestTest: OneTestRun? = null
 
   @Volatile private var status: GiveStatus? = null
-  private var screenDevice: GiveDevice? = null
+
+  /** Follows the phone while the app is open, otherwise null. */
+  @Volatile private var screenDevice: GiveDevice? = null
 
   private val gate = BurnGate(SystemClock::elapsedRealtime, SystemClock::sleep) { session }
 
@@ -59,10 +63,11 @@ object GiveController {
 
   fun agreements(context: Context): Set<Cause> = GiveStore(context).agreements
 
-  /** Keeps new choices for the next start, without starting anything. */
+  /** Keeps new choices without starting anything. A lower allowance also counts for what is running already. */
   @Synchronized
   fun saveOptions(context: Context, options: GiveOptions) {
     GiveStore(context).saveOptions(options)
+    session?.change(options)
     publishWithoutSession(context)
   }
 
@@ -197,14 +202,17 @@ object GiveController {
     context.getSystemService(JobScheduler::class.java)!!.allPendingJobs
       .any { it.service.className == ScienceJob::class.java.name }
 
-  /** Keeps the status right while the app is open and no session does so. */
+  /** From now on the screen hears about every change, whether a session is active or not. */
   @Synchronized
   fun appOpened(context: Context) {
     carryOn(context)
     if (screenDevice != null) return
-    val publish = { publishWithoutSession(context) }
-    screenDevice = GiveDevice(context).also { it.watch(onChange = publish, onOtherNetwork = publish) }
-    publish()
+    val main = Handler(Looper.getMainLooper())
+    // Later, because the device must not be asked from within a callback.
+    val update: () -> Unit = { main.post { publishWithoutSession(context) } }
+    screenDevice = GiveDevice(context).also { it.watch(onChange = update, onOtherNetwork = update) }
+    // What happened while the app was closed was not sent.
+    status?.takeIf { session != null }?.let(::publish) ?: publishWithoutSession(context)
   }
 
   @Synchronized
@@ -244,7 +252,7 @@ object GiveController {
       synchronized(this) {
         if (current.cause == Cause.RELAY) relayMayStartAt = current.mayStartAt
         session = null
-        publish(statusWithoutSession(context))
+        publishWithoutSession(context)
       }
     }
     true
@@ -304,7 +312,8 @@ object GiveController {
 
   private fun statusWithoutSession(context: Context): GiveStatus {
     val store = GiveStore(context)
-    val device = GiveDevice(context).state()
+    // The open one has been told what changed. Asking again could give an older answer.
+    val device = (screenDevice ?: GiveDevice(context)).state()
     val options = store.options ?: return GiveStatus(GivePhase.OFF, network = device.network)
     val ledger = store.ledger(options.renewalDay)
     if (store.active != null) return idleStatus(options, device, ledger::used, store.nextTestAt)
@@ -320,13 +329,20 @@ object GiveController {
     if (!from.isEnding) publish(new)
   }
 
+  /** Only for the screen, so it must never disturb whoever calls this, such as a Burn run. */
   @Synchronized
   private fun publishWithoutSession(context: Context) {
-    if (session == null) publish(statusWithoutSession(context))
+    if (session != null || screenDevice == null) return
+    try {
+      publish(statusWithoutSession(context))
+    } catch (e: RuntimeException) {
+      Log.w("GiveEngine", "The status could not be worked out", e)
+    }
   }
 
+  /** The screen only hears about it while the app is open. When it opens again, it gets the latest status. */
   private fun publish(new: GiveStatus) {
     status = new
-    listener?.invoke(new)
+    if (screenDevice != null) listener?.invoke(new)
   }
 }

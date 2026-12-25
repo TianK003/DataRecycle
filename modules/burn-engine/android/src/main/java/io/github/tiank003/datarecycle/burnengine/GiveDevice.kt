@@ -156,7 +156,15 @@ class GiveDevice(private val context: Context) : Closeable {
     /** The countries of the SIM and the mobile network, such as "si". Empty when the phone does not know. */
     fun countries(context: Context): Set<String> {
       val telephony = context.getSystemService(TelephonyManager::class.java) ?: return emptySet()
-      return listOfNotNull(telephony.simCountryIso, telephony.networkCountryIso).filter { it.isNotEmpty() }.toSet()
+      return listOf(country { telephony.simCountryIso }, country { telephony.networkCountryIso })
+        .filter { it.isNotEmpty() }.toSet()
+    }
+
+    /** Newer Android versions throw on a device without mobile data, such as most tablets. */
+    private fun country(look: () -> String?): String = try {
+      look().orEmpty()
+    } catch (e: UnsupportedOperationException) {
+      ""
     }
 
     fun isBatteryExempt(context: Context) =

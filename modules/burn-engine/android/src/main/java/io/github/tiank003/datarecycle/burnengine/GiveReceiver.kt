@@ -15,7 +15,7 @@ class GiveReceiver : BroadcastReceiver() {
         val store = GiveStore(context)
         if (store.active == null) return
         // After a phone restart nothing is given until the user says so.
-        if (store.isRestarted) GiveNotification.showRestarted(context) else GiveController.carryOn(context)
+        if (store.needsUser) GiveNotification.showRestarted(context) else GiveController.carryOn(context)
       }
       STOP -> GiveController.stop(context)
       CARRY_ON -> try {

@@ -93,17 +93,17 @@ object GiveController {
   fun resume(context: Context) {
     val store = GiveStore(context)
     val options = store.active ?: return
-    if (!store.isRestarted) return carryOn(context)
-    store.acceptRestart()
+    if (!store.needsUser) return carryOn(context)
+    store.accept()
     launch(context, options)
   }
 
-  /** Makes sure that Give mode runs if it is on, such as after an app update. After a phone restart, the user decides. */
+  /** Makes sure that Give mode runs if it is on, such as after an app update, unless the user has to decide first. */
   @Synchronized
   fun carryOn(context: Context) {
     val store = GiveStore(context)
     val options = store.active
-    if (options == null || store.isRestarted || serving || session != null) return
+    if (options == null || store.needsUser || serving || session != null) return
     try {
       if (options.cause != Cause.SCIENCE) GiveService.start(context) else if (!isTestScheduled(context)) scheduleTest(context)
     } catch (e: IllegalStateException) {
@@ -131,7 +131,7 @@ object GiveController {
   /** Gives on the calling thread until the user stops it, picks science, or the service is gone. Called by [GiveService]. */
   fun serve(context: Context, isAlive: () -> Boolean, onStatus: (GiveStatus) -> Unit) = synchronized(runLock) {
     fun pick(store: GiveStore) =
-      store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.isRestarted }
+      store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.needsUser }
     while (true) {
       try {
         if (!runSession(context, onStatus) { store -> pick(store).also { serving = it != null } }) break
@@ -141,6 +141,9 @@ object GiveController {
         for (second in 1..60) if (pick(GiveStore(context)) != null) SystemClock.sleep(1_000)
       }
     }
+    // Android also starts the service again after a crash, when nobody may be looking at the app.
+    val store = GiveStore(context)
+    if (store.active != null && store.needsUser) GiveNotification.showRestarted(context)
   }
 
   /** Android has ended the service. */
@@ -183,7 +186,7 @@ object GiveController {
   @Synchronized
   fun scheduleTest(context: Context) {
     val store = GiveStore(context)
-    if (store.active?.cause != Cause.SCIENCE || store.isRestarted) return
+    if (store.active?.cause != Cause.SCIENCE || store.needsUser) return
     ScienceJob.schedule(context)
     publishWithoutSession(context)
   }
@@ -273,6 +276,8 @@ object GiveController {
       clock = SystemClock::elapsedRealtime,
       sleep = Thread::sleep,
       mayStartAt = if (relay) relayMayStartAt else 0,
+      // Science brings no native code, and Android may well end the app right after a test.
+      guard = if (oneTest) null else store.startGuard,
     )
     return new
   }

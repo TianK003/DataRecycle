@@ -7,6 +7,8 @@ import io.github.tiank003.datarecycle.burnengine.core.give.Cause
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveOptions
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveStats
 import io.github.tiank003.datarecycle.burnengine.core.give.LedgerState
+import io.github.tiank003.datarecycle.burnengine.core.give.StartGuard
+import io.github.tiank003.datarecycle.burnengine.core.give.StartRecord
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONException
@@ -42,8 +44,28 @@ class GiveStore(context: Context) {
   val active: GiveOptions?
     get() = if (prefs.getBoolean("on", false)) options?.takeIf { it.cause in agreements } else null
 
-  /** The phone has restarted since the user last started Give mode or carried on. */
-  val isRestarted: Boolean get() = prefs.getInt("bootCount", bootCount) != bootCount
+  /** The phone has restarted since the user last decided to give, or giving keeps ending the app. */
+  val needsUser: Boolean get() = prefs.getInt("bootCount", bootCount) != bootCount || startGuard.needsUser
+
+  /** The same one for as long as the app lives. */
+  val startGuard: StartGuard
+    get() = synchronized(lock) {
+      guard ?: StartGuard(
+        StartRecord(
+          prefs.getBoolean("start.isOpen", false), prefs.getInt("start.deaths", 0), prefs.getInt("start.acceptedDeaths", 0),
+        ),
+        ::saveStart,
+      ).also { guard = it }
+    }
+
+  /** Waits until it is on disk, because the app may die right after. */
+  private fun saveStart(record: StartRecord) {
+    prefs.edit()
+      .putBoolean("start.isOpen", record.isOpen)
+      .putInt("start.deaths", record.deaths)
+      .putInt("start.acceptedDeaths", record.acceptedDeaths)
+      .commit()
+  }
 
   fun saveOptions(options: GiveOptions) {
     val json = JSONObject()
@@ -56,18 +78,20 @@ class GiveStore(context: Context) {
     prefs.edit().putString("options", json.toString()).commit()
   }
 
-  /** Also accepts a phone restart, because the user has just decided. */
   fun turnOn(options: GiveOptions) {
     saveOptions(options)
-    prefs.edit().putBoolean("on", true).putInt("bootCount", bootCount).commit()
+    prefs.edit().putBoolean("on", true).commit()
+    accept()
   }
 
   fun turnOff() {
     prefs.edit().putBoolean("on", false).remove("nextTestAt").commit()
   }
 
-  fun acceptRestart() {
+  /** The user has decided to give, so [needsUser] is false until something happens again. */
+  fun accept() {
     prefs.edit().putInt("bootCount", bootCount).commit()
+    startGuard.accept()
   }
 
   val agreements: Set<Cause>
@@ -151,5 +175,6 @@ class GiveStore(context: Context) {
   private companion object {
     const val KEPT_TEST_TIMES = 20
     val lock = Any()
+    var guard: StartGuard? = null
   }
 }

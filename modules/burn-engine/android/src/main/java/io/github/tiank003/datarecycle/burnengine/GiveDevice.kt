@@ -93,7 +93,7 @@ class GiveDevice(private val context: Context) : Closeable {
       batteryPercent = battery.percent,
       charging = battery.charging,
       burning = GiveController.isBurning,
-      restarted = store.isRestarted,
+      restarted = store.needsUser,
       relayBlocked = relayCountry(countries(context)) == RelayCountry.OFF,
       countsTraffic = BurnController.appTraffic() != null,
     )

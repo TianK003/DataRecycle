@@ -15,7 +15,7 @@ import io.github.tiank003.datarecycle.burnengine.core.give.GiveStatus
 import io.github.tiank003.datarecycle.burnengine.core.give.RestReason
 import io.github.tiank003.datarecycle.burnengine.core.give.allowance
 
-/** Shows Loop while it gives, and asks whether to carry on after a phone restart. */
+/** Shows Loop while it gives, and asks whether to carry on when Give mode may not start by itself. */
 object GiveNotification {
   const val ID = 3
   private const val RESTARTED_ID = 4
@@ -52,7 +52,7 @@ object GiveNotification {
     )
   }
 
-  /** After a phone restart nothing is given until the user says so. */
+  /** After a phone restart, or when giving kept ending the app, nothing is given until the user says so. */
   fun showRestarted(context: Context) {
     val content = LoopNotification.Content(
       Scene.STILL, network = null, "Loop is ready to give again", explain(RestReason.RESTARTED), percent = null,
@@ -76,7 +76,7 @@ object GiveNotification {
   }
 
   private fun explain(reason: RestReason) = when (reason) {
-    RestReason.RESTARTED -> "The phone was restarted. Tap Carry on to keep giving."
+    RestReason.RESTARTED -> "Tap Carry on to keep giving"
     RestReason.BURNING -> "Waiting until the Burn run is over"
     RestReason.COUNTRY -> "Relaying is not safe in this country"
     RestReason.NO_NETWORK -> "Waiting for mobile data or Wi-Fi"

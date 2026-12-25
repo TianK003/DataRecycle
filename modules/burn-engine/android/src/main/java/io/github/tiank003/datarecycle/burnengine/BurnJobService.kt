@@ -28,7 +28,7 @@ class BurnJobService : JobService() {
   override fun onStartJob(params: JobParameters): Boolean {
     val status = BurnController.currentStatus(this).copy(phase = Phase.RUNNING, reason = null)
     show(params, status)
-    val pace = NotificationPace(status)
+    val pace = NotificationPace(status, BurnStatus::scene)
     val end = RunEnd().also { current = it }
     thread(name = "burn-job") {
       try {

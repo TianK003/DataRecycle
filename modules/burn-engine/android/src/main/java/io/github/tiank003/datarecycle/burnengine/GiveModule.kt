@@ -32,8 +32,17 @@ class GiveModule : Module() {
       GiveController.listener = { sendEvent("onGiveStatus", it.toMap()) }
     }
 
+    OnActivityEntersForeground {
+      GiveController.appOpened(context)
+    }
+
+    OnActivityEntersBackground {
+      GiveController.appClosed()
+    }
+
     OnDestroy {
       GiveController.listener = null
+      GiveController.appClosed()
     }
 
     Function("getStatus") {
@@ -65,18 +74,12 @@ class GiveModule : Module() {
       )
     }
 
+    Function("saveOptions") { options: GiveStartOptions ->
+      GiveController.saveOptions(context, options.toOptions())
+    }
+
     Function("start") { options: GiveStartOptions ->
-      GiveController.start(
-        context,
-        GiveOptions(
-          cause = Cause.of(options.cause),
-          mobileBytes = options.mobileBytes.toLong(),
-          wifiBytes = options.wifiBytes.toLong(),
-          renewalDay = options.renewalDay,
-          onlyCharging = options.onlyCharging,
-          shelfBytes = options.shelfBytes.toLong(),
-        ),
-      )
+      GiveController.start(context, options.toOptions())
     }
 
     Function("stop") {
@@ -107,12 +110,22 @@ class GiveModule : Module() {
     }
 
     Function("isBatteryExempt") {
-      false
+      GiveDevice.isBatteryExempt(context)
     }
 
     Function("askBatteryExemption") {
+      GiveDevice.askBatteryExemption(context)
     }
   }
+
+  private fun GiveStartOptions.toOptions() = GiveOptions(
+    cause = Cause.of(cause),
+    mobileBytes = mobileBytes.toLong(),
+    wifiBytes = wifiBytes.toLong(),
+    renewalDay = renewalDay,
+    onlyCharging = onlyCharging,
+    shelfBytes = shelfBytes.toLong(),
+  )
 
   private fun GiveStatus.toMap() = mapOf(
     "phase" to phase.id,

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import io.github.tiank003.datarecycle.burnengine.core.BurnStatus
 import io.github.tiank003.datarecycle.burnengine.core.NotificationPace
 import io.github.tiank003.datarecycle.burnengine.core.Phase
 import io.github.tiank003.datarecycle.burnengine.core.Reason
@@ -29,7 +30,7 @@ class BurnForegroundService : Service() {
       stopSelf(startId)
       return START_NOT_STICKY
     }
-    val pace = NotificationPace(status)
+    val pace = NotificationPace(status, BurnStatus::scene)
     val notifications = getSystemService(NotificationManager::class.java)!!
     val end = RunEnd().also { ends.add(it) }
     // Unlike a job, a foreground service does not keep the phone awake by itself.

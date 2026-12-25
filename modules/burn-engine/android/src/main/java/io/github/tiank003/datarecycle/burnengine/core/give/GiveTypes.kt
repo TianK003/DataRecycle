@@ -92,6 +92,10 @@ interface GiveCause {
    */
   val canBeCut: Boolean get() = true
 
+  /**
+   * Must return quickly, because it runs on the thread that checks the rules and counts the data. Anything slow, such as
+   * connecting, belongs on a thread of the cause.
+   */
   fun start(network: NetworkKind, listener: CauseListener)
 
   /** Returns once no more data moves. */

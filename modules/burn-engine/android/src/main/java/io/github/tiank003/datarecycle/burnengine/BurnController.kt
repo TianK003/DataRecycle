@@ -151,7 +151,7 @@ object BurnController {
       return config.status(phase, reason)
     }
     val tally = RunTally(config.initialBytes)
-    return GiveController.whileBurning(context) {
+    return GiveController.whileBurning(context, isWanted = { !end.isSet }) {
       NetworkConnector(context, config.network).use { connector ->
         BurnEngine(
           config, DownloadSource(url, connector), UsageMeter(config.initialBytes, ::appTraffic),
@@ -187,7 +187,7 @@ object BurnController {
   }
 
   /** Android's own count of the app's traffic, or null when the phone does not keep one. */
-  private fun appTraffic(): Long? {
+  fun appTraffic(): Long? {
     val received = TrafficStats.getUidRxBytes(Process.myUid())
     val sent = TrafficStats.getUidTxBytes(Process.myUid())
     return if (received < 0 || sent < 0) null else received + sent

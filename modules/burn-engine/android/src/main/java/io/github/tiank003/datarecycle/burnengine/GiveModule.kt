@@ -32,8 +32,17 @@ class GiveModule : Module() {
       GiveController.listener = { sendEvent("onGiveStatus", it.toMap()) }
     }
 
+    OnActivityEntersForeground {
+      GiveController.appOpened(context)
+    }
+
+    OnActivityEntersBackground {
+      GiveController.appClosed()
+    }
+
     OnDestroy {
       GiveController.listener = null
+      GiveController.appClosed()
     }
 
     Function("getStatus") {
@@ -107,10 +116,11 @@ class GiveModule : Module() {
     }
 
     Function("isBatteryExempt") {
-      false
+      GiveDevice.isBatteryExempt(context)
     }
 
     Function("askBatteryExemption") {
+      GiveDevice.askBatteryExemption(context)
     }
   }
 

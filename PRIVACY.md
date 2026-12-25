@@ -52,8 +52,9 @@ Nothing in Give mode starts before you have read what a cause does and agreed to
 ## Why this is allowed
 
 Where the GDPR applies, the app uses this data because you agreed to it when you started a cause, or because you asked it to
-download from your source. Stopping a cause withdraws your agreement for the future. It cannot take back what others have
-already received.
+download from your source. You can change your mind at any time: stop the cause, and nothing more is shared. That cannot take
+back what others have already received. The app remembers which causes you agreed to, so starting one of them again does not
+ask again. Clearing the app's storage makes it forget.
 
 ## Changes and questions
 

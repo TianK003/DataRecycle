@@ -25,6 +25,9 @@ class GiveSession(
   private val clock: () -> Long,
   private val sleep: (Long) -> Unit,
   mayStartAt: Long = 0,
+  private val guard: StartGuard? = null,
+  /** Called at every look, so that the phone can sleep again if this session hangs. */
+  private val stayAwake: (Boolean) -> Unit = {},
 ) {
   /** When the cause may start again. Also holds for the session after this one. */
   @Volatile var mayStartAt = mayStartAt
@@ -81,6 +84,7 @@ class GiveSession(
     } finally {
       run?.let(::stop)
       flush()
+      stayAwake(false)
     }
   }
 
@@ -123,10 +127,13 @@ class GiveSession(
 
   private fun check() {
     look()
+    run?.let { if (clock() - it.startedAt >= LASTING_MILLIS) guard?.lasted() }
     run?.let { if (it.failed || it.place != place || reasonToStop(it) != null) stop(it) }
     if (run == null && !ended && mayStart()) start()
     if (run != null && clock() - savedAt >= SAVE_MILLIS) flush()
-    if (!ended) report()
+    if (ended) return
+    stayAwake(mustStayAwake(run != null, run?.helping ?: 0, state.charging))
+    report()
   }
 
   private fun look() {
@@ -174,6 +181,7 @@ class GiveSession(
     speed.reset()
     val new = Run(place)
     run = new
+    guard?.begin()
     new.start()
     if (new.failed) stop(new)
   }
@@ -182,6 +190,7 @@ class GiveSession(
     // First, because stopping can take a while and Android may kill the app at any time.
     flush()
     works { old.cause?.stop() }
+    guard?.end()
     mayStartAt = clock() + pauseBetweenRunsMillis
     if (old.failed) retryLater(old)
     // Until the last bytes are in Android's count. Otherwise the next network or a Burn run would get them.
@@ -338,6 +347,9 @@ class GiveSession(
   companion object {
     /** How long work that must not be cut short may still take. */
     const val FINISH_MILLIS = 30_000L
+
+    /** A cause that has run for this long did not crash because it was started. */
+    private const val LASTING_MILLIS = 60_000L
 
     private const val RUNNING_TICK_MILLIS = 2_000L
     private const val RESTING_TICK_MILLIS = 60_000L

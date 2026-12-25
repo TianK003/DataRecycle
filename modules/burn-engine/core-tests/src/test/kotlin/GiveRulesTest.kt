@@ -8,6 +8,7 @@ import io.github.tiank003.datarecycle.burnengine.core.give.GivePhase
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveStatus
 import io.github.tiank003.datarecycle.burnengine.core.give.RestReason
 import io.github.tiank003.datarecycle.burnengine.core.give.idleStatus
+import io.github.tiank003.datarecycle.burnengine.core.give.mustStayAwake
 import io.github.tiank003.datarecycle.burnengine.core.give.restReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,6 +127,14 @@ class GiveRulesTest {
     next { options = options.copy(onlyCharging = false) }
     next {}
     assertEquals(listOf(RestReason.UNAVAILABLE) + (RestReason.entries - RestReason.UNAVAILABLE) + null, seen)
+  }
+
+  @Test
+  fun `the phone stays awake to help somebody, or to look for somebody while it charges`() {
+    assertEquals(true, mustStayAwake(isRunning = true, helping = 1, charging = false))
+    assertEquals(true, mustStayAwake(isRunning = true, helping = 0, charging = true))
+    assertEquals(false, mustStayAwake(isRunning = true, helping = 0, charging = false))
+    assertEquals(false, mustStayAwake(isRunning = false, helping = 0, charging = true))
   }
 
   @Test

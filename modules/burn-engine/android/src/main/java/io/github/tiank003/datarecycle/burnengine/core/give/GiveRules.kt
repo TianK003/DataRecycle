@@ -55,6 +55,12 @@ fun restReason(device: DeviceState, options: GiveOptions, used: (NetworkKind) ->
   }
 }
 
+/**
+ * Whether the phone may not sleep. A sleeping phone also stops asking for people to help, so with a charger it stays awake
+ * for that. On battery it only does so for somebody who is being helped.
+ */
+fun mustStayAwake(isRunning: Boolean, helping: Int, charging: Boolean): Boolean = isRunning && (helping > 0 || charging)
+
 /** The status while no session is active: between two science tests, or before the service has started. */
 fun idleStatus(
   options: GiveOptions, device: DeviceState, used: (NetworkKind) -> Long, nextTestAt: Long?,

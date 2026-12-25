@@ -14,6 +14,8 @@ import io.github.tiank003.datarecycle.burnengine.core.give.GiveStatus
 import io.github.tiank003.datarecycle.burnengine.core.give.LedgerState
 import io.github.tiank003.datarecycle.burnengine.core.give.OneTestRun
 import io.github.tiank003.datarecycle.burnengine.core.give.RestReason
+import io.github.tiank003.datarecycle.burnengine.core.give.StartGuard
+import io.github.tiank003.datarecycle.burnengine.core.give.StartRecord
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -54,6 +56,8 @@ class GiveSessionTest {
   private val statuses = mutableListOf<Pair<Long, GiveStatus>>()
   private var stats = GiveStats()
   private val saves = mutableListOf<Long>()
+  /** When the phone was told to stay awake, and when it was allowed to sleep. */
+  private val awake = mutableListOf<Pair<Long, Boolean>>()
 
   private open inner class FakeCause(override val canBeCut: Boolean = true) : GiveCause {
     override fun start(network: NetworkKind, listener: CauseListener) {
@@ -75,11 +79,13 @@ class GiveSessionTest {
     newCause: () -> GiveCause = { FakeCause() },
     device: () -> DeviceState = { this.device },
     onStatus: (GiveStatus) -> Unit = { statuses += now to it },
+    guard: StartGuard? = null,
   ) = GiveSession(
     options, ledger, newCause, device, ::traffic, onStatus,
     onStats = { stats = it(stats) },
     save = { saves += now },
-    pauseBetweenRuns, clock = { now }, sleep = ::sleep, mayStartAt,
+    pauseBetweenRuns, clock = { now }, sleep = ::sleep, mayStartAt, guard,
+    stayAwake = { if (awake.lastOrNull()?.second != it) awake += now to it },
   )
 
   private fun at(millis: Long, action: () -> Unit) {
@@ -603,6 +609,54 @@ class GiveSessionTest {
     val library = session()
     assertTrue(library.change(options.copy(mobileBytes = 1)))
     assertFalse(library.change(options.copy(shelfBytes = 9)))
+  }
+
+  @Test
+  fun `a death soon after a start is remembered, and a cause that lasts or is stopped clears it`() {
+    var saved = StartRecord(deaths = 2)
+    val session = session(guard = StartGuard(saved) { saved = it }, newCause = { object : FakeCause() {
+      override fun start(network: NetworkKind, listener: CauseListener) {
+        // Written down first, because a crash in here ends the app at once.
+        assertTrue(saved.isOpen)
+        super.start(network, listener)
+      }
+    } })
+    val seen = mutableListOf<StartRecord>()
+    at(10_000) { session.networkChanged() }
+    at(20_000) { seen += saved }
+    at(69_000) { seen += saved }
+    at(74_000) { seen += saved }
+    session.runUntil(80_000)
+    val open = StartRecord(isOpen = true, deaths = 2)
+    assertEquals(listOf(open, open, StartRecord()), seen)
+
+    saved = StartRecord(deaths = 2)
+    session(guard = StartGuard(saved) { saved = it }).runUntil(now + 5_000)
+    assertEquals(StartRecord(deaths = 2), saved)
+  }
+
+  @Test
+  fun `keeps the phone awake while somebody is helped, and otherwise only while it charges`() {
+    val session = session()
+    at(5_100) { listener.helpingNow(1) }
+    at(10_300) { listener.helpingNow(0) }
+    at(20_100) { device = device.copy(charging = true); session.wake() }
+    // Unplugged. This may not have to wait for the next look.
+    at(30_700) { device = device.copy(charging = false); session.wake() }
+    session.runUntil(40_000)
+    assertEquals(listOf(0L to false, 5_100L to true, 10_300L to false, 20_100L to true, 30_700L to false), awake)
+  }
+
+  @Test
+  fun `lets the phone sleep while Loop rests and when giving ends`() {
+    device = device.copy(charging = true)
+    val session = session()
+    at(5_000) { device = device.copy(vpn = true); session.wake() }
+    at(20_000) { device = device.copy(vpn = false); session.wake() }
+    at(30_000) { listener.helpingNow(1) }
+    session.runUntil(40_000)
+    // Awake until the cause has stopped and its last bytes are counted.
+    assertEquals(listOf(0L to true, 6_500L to false, 20_000L to true, 41_500L to false), awake)
   }
 
   @Test

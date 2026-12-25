@@ -49,6 +49,7 @@ object GiveNotification {
       },
       text = status.reason?.let(::explain) ?: "${gigabytes(used)} of ${gigabytes(allowance)} GB given this month",
       percent = if (allowance > 0) percent(used, allowance) else null,
+      outfit = status.cause,
     )
   }
 
@@ -56,6 +57,7 @@ object GiveNotification {
   fun showRestarted(context: Context) {
     val content = LoopNotification.Content(
       Scene.STILL, network = null, "Loop is ready to give again", explain(RestReason.RESTARTED), percent = null,
+      outfit = GiveStore(context).options?.cause,
     )
     val notification = builder(context, content)
       .addAction(button(context, "Carry on", GiveReceiver.CARRY_ON))

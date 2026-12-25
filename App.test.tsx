@@ -815,7 +815,7 @@ it('opens the room of the active cause and follows it', async () => {
 });
 
 const RESTING: [RestReason, string][] = [
-  ['restarted', 'Your phone was restarted. Tap Carry on to give again.'],
+  ['restarted', 'Loop waits for you, such as after a phone restart. Tap Carry on to give again.'],
   ['burning', 'A Burn run or speed test is going on. Loop carries on when it ends or you stop it.'],
   ['country', 'The relay stays off in the country of your SIM card or network. Pick another cause.'],
   ['no_network', 'No internet. Turn on Wi-Fi or mobile data to carry on.'],

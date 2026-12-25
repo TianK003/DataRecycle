@@ -133,7 +133,7 @@ export function describeRest(status: GiveStatus, choices: Choices): string {
   const elsewhere = canGiveOver(other, status, choices) && `when your phone uses ${NETWORK_NAMES[other]}`;
   switch (status.reason) {
     case 'restarted':
-      return 'Your phone was restarted. Tap Carry on to give again.';
+      return 'Loop waits for you, such as after a phone restart. Tap Carry on to give again.';
     case 'burning':
       return 'A Burn run or speed test is going on. Loop carries on when it ends or you stop it.';
     case 'country':

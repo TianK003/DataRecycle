@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { mkdir, readFile } from 'node:fs/promises';
 import sharp from 'sharp';
+import { OUTFITS } from '../src/components/outfits/shapes.ts';
 
 const SUN = '#FFC145';
 const INK = '#1F2A44';
@@ -11,13 +12,13 @@ const clear = { r: 0, g: 0, b: 0, alpha: 0 };
 const loop = await readFile('assets/source/loop.svg', 'utf8');
 const monochrome = await readFile('assets/source/monochrome.svg', 'utf8');
 
-/** Draws an SVG centred on a square, taking up `scale` of its width. */
-async function render(svg, output, scale, background = clear, size = 1024) {
+/** Draws an SVG centred on a square, taking up `scale` of its width. A `quality` below 100 uses fewer colours. */
+async function render(svg, output, scale, background = clear, size = 1024, quality = 100) {
   const inner = Math.round(size * scale);
   const art = await sharp(Buffer.from(svg), { density: 400 }).resize(inner, inner).png().toBuffer();
   await sharp({ create: { width: size, height: size, channels: 4, background } })
     .composite([{ input: art }])
-    .png()
+    .png(quality < 100 ? { quality, dither: 0, effort: 10 } : {})
     .toFile(output);
 }
 
@@ -59,7 +60,7 @@ const frames = {
   sad: { mouth: mouths.sad },
 };
 
-/** Loop in Wi-Fi mode. Matches WIFI in src/components/Mascot.tsx. */
+/** Loop in Wi-Fi mode. Matches LOOKS in src/components/Mascot.tsx. */
 const wifiLoop = loop
   .replace(/<g id="signal"[\s\S]*?<\/g>/, `<g stroke="${INK}" stroke-width="6" stroke-linecap="round" fill="none">
     <circle cx="100" cy="32" r="3" fill="${INK}"/><path d="M86 22 Q100 11 114 22"/><path d="M75 11 Q100 -5 125 11"/></g>`)
@@ -69,13 +70,28 @@ const wifiLoop = loop
   .replaceAll('#FFC145', '#FFB3C1');
 
 /** Puts Loop on a yellow tile, so it shows up on light and dark notifications. */
-function pose(source, { eyes: newEyes, mouth: newMouth, squash = 1, tilt = 0, extra = '' }) {
+function pose(source, { eyes: newEyes, mouth: newMouth, squash = 1, tilt = 0, under = '', extra = '', outfit, fit = '' }) {
   let art = source.slice(source.indexOf('>') + 1, source.lastIndexOf('</svg>'));
+  if (outfit) art = dress(art, outfit);
   if (newEyes) art = art.replace(/<g id="eyes">[\s\S]*?<\/g>/, newEyes);
   if (newMouth) art = art.replace(/<g id="mouth">[\s\S]*?<\/g>/, newMouth);
   const move = `translate(100 188) rotate(${tilt}) scale(${2 - squash} ${squash}) translate(-100 -188)`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -16 240 240">
-    <rect x="-20" y="-16" width="240" height="240" rx="56" fill="${SUN}"/><g transform="${move}">${art}</g>${extra}</svg>`;
+    <rect x="-20" y="-16" width="240" height="240" rx="56" fill="${SUN}"/>${under}<g transform="${fit}"><g transform="${move}">${art}</g></g>${extra}</svg>`;
+}
+
+/** Puts the layers of an outfit between those of Loop, in the same order as src/components/Mascot.tsx. */
+function dress(art, { behind, outerBars = '', middleBar = '', body, face = '', head = '' }) {
+  const [, bodyColour] = art.match(/<path d="M100 36[^>]*fill="(#\w+)"/);
+  const [, feetColour] = art.match(/<g fill="(#\w+)"><ellipse/);
+  return (
+    (behind?.(bodyColour, feetColour) ?? '') +
+    art
+      .replace(/<g id="signal"[\s\S]*?<\/g>/, (bars) => bars + outerBars + middleBar)
+      .replace('<g id="eyes">', (eyes) => body + eyes)
+      .replace('<g id="mouth">', (mouth) => face + mouth) +
+    head
+  );
 }
 
 await mkdir(`${RES}/drawable-xxhdpi`, { recursive: true });
@@ -84,5 +100,39 @@ for (const [name, options] of Object.entries(frames)) {
   await render(pose(loop, options), `${RES}/drawable-xxhdpi/loop_${name}.png`, 1, clear, 288);
   await render(pose(wifiLoop, options), `${RES}/drawable-xxhdpi/wifi_${name}.png`, 1, clear, 288);
 }
+
+// Loop at work for a cause. The scenes are those of the app, with room for only one thing that moves.
+const bottle = (x, y) =>
+  `<g transform="translate(${x} ${y})" stroke="#FFFFFF" stroke-width="3"><path d="M-22 -9 H8 Q13 -9 16 -5 H26 V6 H16 Q13 10 8 10 H-22 Q-28 10 -28 4 V-3 Q-28 -9 -22 -9 Z" fill="#4FA583"/>
+    <rect x="-19" y="-5" width="22" height="11" rx="2" fill="#FFFFFF" stroke="none"/><path d="M26 -5 h8 v11 h-8 z" fill="#9A6B4B"/></g>`;
+const chart = (...heights) =>
+  heights.map((h, i) => `<rect x="${-8 + i * 15}" y="${46 - h}" width="11" height="${h}" rx="3" fill="${[INK, '#FFFFFF', CORAL][i]}"/>`).join('');
+const book = (x, y, turn, color) =>
+  `<g transform="translate(${x} ${y}) rotate(${turn})"><rect x="-19" y="-14" width="38" height="28" rx="4" fill="${color}" stroke="#FFFFFF" stroke-width="3"/>
+    <path d="M-17 7 H17" stroke="#FFFFFF" stroke-width="5"/><path d="M-6 -4 H9" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/></g>`;
+const work = {
+  relay: [[36, 205], [78, 201], [120, 205], [162, 201]].map(([x, y]) => bottle(x, y)),
+  science: [chart(18, 38, 26), chart(32, 24, 40), chart(40, 32, 20), chart(26, 44, 32)],
+  library: [book(168, 72, 12, CORAL), book(192, 40, 20, CORAL), book(20, 72, -12, '#23B07A'), book(8, 34, -20, '#23B07A')],
+};
+/** The tail of the bookworm and the hair of the professor need more room than Loop alone. */
+const fits = { relay: 'translate(6 -4) scale(0.94)', science: 'translate(8 8) scale(0.96)', library: 'translate(-8 22) scale(0.88)' };
+/** These flat pictures look the same with few colours, and are less than half the size. */
+const QUALITY = 50;
+
+let drawn = 0;
+for (const [cause, outfit] of Object.entries(OUTFITS)) {
+  const poses = Object.fromEntries(work[cause].map((under, i) => [`giving_${i + 1}`, { under, squash: i % 2 ? 0.97 : 1 }]));
+  // Further out than usual, to stay clear of sunglasses and hair.
+  poses.resting_1 = { ...frames.resting_1, extra: z(168, 30, 14) };
+  poses.resting_2 = { ...frames.resting_2, extra: z(168, 30, 14) + z(186, 2, 18) };
+  for (const [name, options] of Object.entries(poses)) {
+    for (const [prefix, source] of [['', loop], ['wifi_', wifiLoop]]) {
+      const file = `${RES}/drawable-xxhdpi/${prefix}${cause}_${name}.png`;
+      await render(pose(source, { ...options, outfit, fit: fits[cause] }), file, 1, clear, 288, QUALITY);
+      drawn++;
+    }
+  }
+}
 await render(monochrome, `${RES}/drawable-xxxhdpi/ic_loop.png`, 1, clear, 96);
-console.log(`Rendered 4 app images and ${Object.keys(frames).length * 2 + 1} notification images`);
+console.log(`Rendered 4 app images and ${Object.keys(frames).length * 2 + drawn + 1} notification images`);

@@ -1,11 +1,12 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { BurnStatus, NetworkKind } from '../../modules/burn-engine';
 import { Confetti } from '../components/Confetti';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { Button } from '../components/Controls';
 import { DataRain } from '../components/DataRain';
+import { Icon } from '../components/Icon';
 import { KartRace } from '../components/KartRace';
 import { Mascot, type Mood } from '../components/Mascot';
 import { NetworkSwitch } from '../components/NetworkSwitch';
@@ -13,6 +14,7 @@ import { Ring } from '../components/Ring';
 import { describeReason, funFact, headline, NETWORK_NAMES } from '../domain/messages';
 import { isValidSourceUrl, type Settings } from '../domain/settings';
 import { formatBytes, formatDuration, formatSpeed, gbToBytes } from '../domain/units';
+import { useBackButton } from '../hooks/useBackButton';
 import type { useBurn } from '../hooks/useBurn';
 import { colors } from '../theme';
 
@@ -41,9 +43,13 @@ type Props = {
   onChangeNetwork: (network: NetworkKind) => void;
   onOpenSettings: () => void;
   onOpenStats: () => void;
+  /** Back to Loop's house. A run or speed test goes on. */
+  onBack: () => void;
 };
 
-export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSettings, onOpenStats }: Props) {
+/** The Burn floor of Loop's house. */
+export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSettings, onOpenStats, onBack }: Props) {
+  useBackButton(onBack);
   const { status, plan, speed, testBytes, measuring, starting, error, measure, start, resume, stop, discard } = burn;
   const [pokes, setPokes] = useState(0);
   const [confirming, setConfirming] = useState(false);
@@ -88,6 +94,18 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
 
   return (
     <View style={styles.page}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back to Loop's house"
+        onPress={() => {
+          void Haptics.selectionAsync();
+          onBack();
+        }}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+      >
+        <Icon name="back" />
+        <Text style={styles.backText}>{"Loop's house"}</Text>
+      </Pressable>
       <ScrollView contentContainerStyle={styles.screen}>
         <NetworkSwitch value={network} onChange={onChangeNetwork} disabled={phase !== 'idle' || measuring || starting} />
         <Text style={styles.headline} accessibilityRole="header" accessibilityLiveRegion="polite">
@@ -242,6 +260,21 @@ const Hidden = ({ when, children }: { when: boolean; children: ReactNode }) => (
 const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   page: { flex: 1 },
+  back: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 48,
+    marginTop: 8,
+    marginLeft: 12,
+    paddingLeft: 10,
+    paddingRight: 18,
+    borderRadius: 24,
+    backgroundColor: colors.card,
+  },
+  pressed: { transform: [{ scale: 0.97 }] },
+  backText: { fontSize: 16, fontWeight: '700', color: colors.ink },
   screen: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 20, padding: 24 },
   headline: { fontSize: 30, fontWeight: '800', color: colors.ink, textAlign: 'center' },
   card: { alignSelf: 'stretch', backgroundColor: colors.card, borderRadius: 24, padding: 20, gap: 6 },

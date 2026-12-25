@@ -2,6 +2,7 @@ import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NetworkKind } from '../../modules/burn-engine';
 import { NETWORK_NAMES } from '../domain/messages';
 import { formatBytes } from '../domain/units';
+import { useScreenChange } from '../hooks/useScreenChange';
 import { colors } from '../theme';
 import { Button } from './Controls';
 
@@ -21,6 +22,7 @@ const WARNINGS: Record<NetworkKind, string> = {
 
 /** Asked before every new run, so that nobody uses up their data by accident. */
 export function ConfirmSheet({ network, bytes, note, onConfirm, onCancel }: Props) {
+  useScreenChange();
   const amount = formatBytes(bytes);
   return (
     <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>

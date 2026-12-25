@@ -9,6 +9,8 @@ import { CAUSE_INFO, CAUSES, networkInUse, nothingToGive, RELAY_COUNTRY, roofHea
 import type { Give } from '../hooks/useGive';
 import { colors } from '../theme';
 
+const GABLE = 90;
+
 type Props = {
   give: Give;
   /** A Burn run is going on. */
@@ -48,9 +50,13 @@ export function HouseScreen({ give, burning, onAgree, onOpenBurn, onOpenSettings
     <>
       <ScrollView contentContainerStyle={styles.house}>
         <View style={styles.roof}>
-          <Svg style={StyleSheet.absoluteFill} viewBox="0 0 390 116" preserveAspectRatio="none">
-            <Path d="M0 116 V90 L195 8 L390 90 V116 Z" fill={colors.coral} />
-          </Svg>
+          {/* The gable keeps its shape, and the part below it grows with the text. */}
+          <View style={styles.gable}>
+            <Svg width="100%" height="100%" viewBox="0 0 390 90" preserveAspectRatio="none">
+              <Path d="M0 90 L195 8 L390 90 Z" fill={colors.coral} />
+            </Svg>
+          </View>
+          <View style={styles.eaves} />
           <View style={styles.buttons}>
             <RoundButton icon="stats" label="Statistics" onPress={onOpenStats} />
             <RoundButton icon="settings" label="Settings" onPress={onOpenSettings} />
@@ -158,10 +164,13 @@ const styles = StyleSheet.create({
   // Fills a tall screen, and scrolls on a small one or with large text.
   house: { flexGrow: 1 },
   roof: { minHeight: 116, paddingTop: 10 },
+  gable: { position: 'absolute', top: 0, left: 0, right: 0, height: GABLE },
+  // One pixel of overlap, so that no line shows between the two.
+  eaves: { position: 'absolute', top: GABLE - 1, left: 0, right: 0, bottom: 0, backgroundColor: colors.coral },
   buttons: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 12 },
   headline: {
     marginTop: 14,
-    paddingHorizontal: 24,
+    paddingHorizontal: 12,
     paddingBottom: 12,
     fontSize: 24,
     fontWeight: '800',

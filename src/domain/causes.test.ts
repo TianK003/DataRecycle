@@ -98,6 +98,8 @@ describe('what Loop is doing', () => {
     const { title, detail } = describeGive({ ...ON, cause, phase: 'ready', helpingNow: 0 });
     expect(title).toBe('Ready to help');
     expect(detail).not.toMatch(/error|fail|wrong|cannot|could not/i);
+    // One line on a small phone, like the text while giving. Loop changes between the two all day long.
+    expect(detail.length).toBeLessThanOrEqual(36);
   });
 
   it('says when the next speed test is', () => {

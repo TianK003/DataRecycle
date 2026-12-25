@@ -97,8 +97,11 @@ export function HomeScreen({ settings, network, burn, onChangeNetwork, onOpenSet
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back to Loop's house"
-        onPress={onBack}
-        style={styles.back}
+        onPress={() => {
+          void Haptics.selectionAsync();
+          onBack();
+        }}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}
       >
         <Icon name="back" />
         <Text style={styles.backText}>{"Loop's house"}</Text>
@@ -270,6 +273,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     backgroundColor: colors.card,
   },
+  pressed: { transform: [{ scale: 0.97 }] },
   backText: { fontSize: 16, fontWeight: '700', color: colors.ink },
   screen: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 20, padding: 24 },
   headline: { fontSize: 30, fontWeight: '800', color: colors.ink, textAlign: 'center' },

@@ -150,9 +150,9 @@ export function describeGive(status: GiveStatus): { title: string; detail: strin
     return { title, detail: network ? `Giving over ${NETWORK_NAMES[network]}` : 'Giving' };
   }
   const detail = {
-    relay: 'Nobody needs help right now, which is normal.',
+    relay: 'All quiet right now. That is normal.',
     science: nextTestAt === null ? 'Tests come at random times.' : `The next test is around ${clock(nextTestAt)}.`,
-    library: 'Loop looks after the shelf and waits for readers.',
+    library: 'Loop looks after the shelf.',
   }[cause ?? 'relay'];
   return { title: 'Ready to help', detail };
 }

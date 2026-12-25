@@ -200,7 +200,9 @@ const styles = StyleSheet.create({
     alignContent: 'center',
     columnGap: 14,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingTop: 10,
+    // Keeps the text off the floor.
+    paddingBottom: 28,
   },
   mirrored: { flexDirection: 'row-reverse' },
   // Wider than Loop, because outfits stick out.
@@ -210,8 +212,8 @@ const styles = StyleSheet.create({
   about: { fontSize: 16, lineHeight: 21, color: colors.ink },
   expected: { fontSize: 16, fontWeight: '700', color: colors.ink },
   note: { fontSize: 15, fontWeight: '600', color: '#8C1D18' },
-  floor: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '15%' },
-  water: { position: 'absolute', left: 0, bottom: 0, width: WATER_WIDTH, height: '20%' },
+  floor: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 24 },
+  water: { position: 'absolute', left: 0, bottom: 0, width: WATER_WIDTH, height: 32 },
   small: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 6 },
   smallLoop: { width: 58, alignItems: 'center' },
   smallText: { flex: 1 },

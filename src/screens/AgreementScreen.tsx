@@ -43,17 +43,21 @@ export function AgreementScreen({ cause, give, onClose }: Props) {
             <Text style={styles.text}>{point.text}</Text>
           </View>
         ))}
-        {links.map(({ label, url }) => (
-          <Pressable
-            key={url}
-            accessibilityRole="link"
-            // Without a browser there is nothing to open it with.
-            onPress={() => void Linking.openURL(url).catch(() => {})}
-            style={styles.link}
-          >
-            <Text style={styles.linkText}>{label}</Text>
-          </Pressable>
-        ))}
+        {links.length > 0 && (
+          <View>
+            {links.map(({ label, url }) => (
+              <Pressable
+                key={url}
+                accessibilityRole="link"
+                // Without a browser there is nothing to open it with.
+                onPress={() => void Linking.openURL(url).catch(() => {})}
+                style={styles.link}
+              >
+                <Text style={styles.linkText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
       </View>
 
       <Allowances value={choices} onChange={setChoices} />

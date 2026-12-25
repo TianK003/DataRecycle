@@ -79,7 +79,7 @@ class UnitsTest {
   @Test
   fun `notification is left alone for 3 seconds so that its animation can play`() {
     var now = 0L
-    val pace = NotificationPace(running) { now }
+    val pace = NotificationPace(running, BurnStatus::scene) { now }
     val posts = (1..14).filter { tick ->
       now = tick * second / 2
       pace.isDue(running.copy(usedBytes = tick * 100L, bytesPerSecond = tick * 10L))
@@ -90,7 +90,7 @@ class UnitsTest {
   @Test
   fun `notification shows a new phase or reason at once`() {
     var now = 0L
-    val pace = NotificationPace(running) { now }
+    val pace = NotificationPace(running, BurnStatus::scene) { now }
     val offline = running.copy(phase = Phase.WAITING, reason = Reason.NO_MOBILE_DATA)
     val hot = offline.copy(reason = Reason.TOO_HOT)
     val posts = listOf(offline, offline, hot, hot, running, running).map { status ->

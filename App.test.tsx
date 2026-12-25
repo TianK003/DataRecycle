@@ -2,12 +2,14 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import {
   Animated,
   AppState,
+  type AppStateStatus,
   BackHandler,
   KeyboardAvoidingView,
   Linking,
   PermissionsAndroid,
   Platform,
   processColor,
+  StyleSheet,
 } from 'react-native';
 import App from './App';
 import BurnEngine, { type BurnStatus } from './modules/burn-engine';
@@ -17,7 +19,6 @@ import GiveEngine, {
   type GiveStatus,
   type RestReason,
 } from './modules/burn-engine/give';
-import { describeRest } from './src/domain/causes';
 import { accents } from './src/theme';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
@@ -45,6 +46,7 @@ jest.mock('./modules/burn-engine/give', () => ({
     getStatus: jest.fn(),
     getOptions: jest.fn(),
     getStats: jest.fn(),
+    saveOptions: jest.fn(),
     start: jest.fn(),
     stop: jest.fn(),
     resume: jest.fn(),
@@ -75,6 +77,11 @@ const OPTIONS: GiveOptions = {
   cause: 'relay', mobileBytes: 5e9, wifiBytes: 50e9, renewalDay: 1, onlyCharging: false, shelfBytes: 2e9,
 };
 let emitGive: (status: GiveStatus) => void;
+/** What Give's engine has on disk. */
+let saved: GiveOptions | null;
+/** Time that has passed for the app's clock, on top of the real time. */
+let skipped = 0;
+const realTime = Date.now;
 
 beforeEach(() => {
   jest.useRealTimers();
@@ -97,12 +104,14 @@ beforeEach(() => {
   });
   agreed();
   giver.getStatus.mockReturnValue(GIVE_OFF);
-  giver.getOptions.mockReturnValue(null);
+  saved = null;
+  giver.getOptions.mockImplementation(() => saved);
+  giver.saveOptions.mockImplementation((options) => void (saved = options));
   giver.getStats.mockReturnValue({
     mobileBytes: 0, wifiBytes: 0, peopleHelped: 0, testsDone: 0, libraryDownloaded: 0, libraryUploaded: 0,
   });
   giver.start.mockImplementation((options) => {
-    giver.getOptions.mockReturnValue(options);
+    saved = options;
     giver.getStatus.mockReturnValue({ ...GIVE_OFF, phase: 'ready', cause: options.cause });
   });
   giver.stop.mockImplementation(() => void giver.getStatus.mockReturnValue(GIVE_OFF));
@@ -111,7 +120,28 @@ beforeEach(() => {
   giver.libraryBytes.mockReturnValue(0);
   giver.deleteLibrary.mockResolvedValue(undefined);
   giver.isBatteryExempt.mockReturnValue(true);
+
+  jest.spyOn(performance, 'now').mockImplementation(() => realTime() + skipped);
 });
+
+/** Leaves the app's own clock alone, which the taps below move on. */
+const fakeTimers = () => jest.useFakeTimers({ doNotFake: ['performance'] });
+
+type Element = ReturnType<typeof screen.getByText>;
+
+/** Testing-library leaves out that a parent may take a touch before its children do. */
+async function touch(element: Element) {
+  for (let node = element.parent; node; node = node.parent) {
+    if (node.props.onStartShouldSetResponderCapture?.()) return;
+  }
+  await fireEvent.press(element);
+}
+
+/** A tap of its own. */
+function tap(element: Element) {
+  skipped += 1000;
+  return touch(element);
+}
 
 /** Makes the engine remember agreements, starting with these. */
 function agreed(...causes: Cause[]) {
@@ -119,11 +149,13 @@ function agreed(...causes: Cause[]) {
   giver.agree.mockImplementation((cause) => void causes.push(cause));
 }
 
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
-const pick = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
+const press = (name: string) => tap(screen.getByRole('button', { name }));
+const pick = (name: string) => tap(screen.getByRole('radio', { name }));
+/** The second half of a double tap, on what is there by then. */
+const pressAgain = (name: string | RegExp) => touch(screen.getByRole('button', { name }));
 
 /** Presses a room of the house, or its one line. */
-const enter = (room: string) => fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${room}`) }));
+const enter = (room: string) => tap(screen.getByRole('button', { name: new RegExp(`^${room}`) }));
 
 /** Opens the Burn screen, which is one step away from the house when there is no run. */
 async function openBurn() {
@@ -383,7 +415,7 @@ it('shows a new run without waiting for its first report', async () => {
 });
 
 it.each(['running', 'idle'] as const)('answers a poke while %s, for a few seconds', async (phase) => {
-  jest.useFakeTimers();
+  fakeTimers();
   engine.getStatus.mockReturnValue(phase === 'idle' ? IDLE : RUNNING);
   await openBurn();
   const loop = phase === 'idle' ? 'Loop looks hungry' : 'Loop is munching data';
@@ -555,7 +587,7 @@ it('keeps the place of every button when a run stops', async () => {
 });
 
 it('does not carry on when Stop is tapped twice', async () => {
-  jest.useFakeTimers();
+  fakeTimers();
   engine.stop.mockImplementation(() => emit({ ...RUNNING, phase: 'stopped', bytesPerSecond: 0, reason: 'stopped_by_user' }));
   await openBurn();
   await act(() => emit(RUNNING));
@@ -575,6 +607,8 @@ const isOnHouse = () => screen.queryByText('Where should Loop go?') !== null;
 
 /** Presses Android's back button. False means that nobody listens, so the app closes. */
 let pressBack: () => Promise<boolean>;
+/** Sends the app to the background or brings it back. */
+let goTo: (state: 'background' | 'active') => Promise<void>;
 
 beforeEach(() => {
   const listeners: (() => boolean | null | undefined)[] = [];
@@ -589,20 +623,33 @@ beforeEach(() => {
     });
     return handled;
   };
-});
 
-/** Lets enough time pass for a tap that is no double tap. */
-const aMomentLater = () => void jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000);
+  const watchers = new Set<(state: AppStateStatus) => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, watcher) => {
+    watchers.add(watcher as (state: AppStateStatus) => void);
+    return { remove: () => void watchers.delete(watcher as (state: AppStateStatus) => void) } as never;
+  });
+  goTo = async (state) => {
+    await act(() => [...watchers].forEach((watcher) => watcher(state)));
+  };
+});
 
 /** The chips of one row, since "Off" and "10 GB" are in more than one. */
 const row = (name: string) => within(screen.getByLabelText(name));
-const choose = (title: string, choice: string) => fireEvent.press(row(title).getByRole('radio', { name: choice }));
+const choose = (title: string, choice: string) => tap(row(title).getByRole('radio', { name: choice }));
+const isChosen = (title: string, choice: string) => expect(row(title).getByRole('radio', { name: choice })).toBeChecked();
+
+/** Closes the app completely and opens it again. Only what the engine has saved is left. */
+async function reopen() {
+  await screen.unmount();
+  await render(<App />);
+}
 
 it('shows a room for every cause and Burn on the ground floor', async () => {
   await render(<App />);
   expect(isOnHouse()).toBe(true);
   for (const room of ROOMS) expect(screen.getByRole('button', { name: new RegExp(`^${room}`) })).toBeEnabled();
-  for (const text of ['About 0.7 GB a day', 'About 0.5 GB a day', 'Up to 0.5 GB a day', 'Up to 100 GB']) {
+  for (const text of ['Up to several GB a day', 'About 0.5 GB a day', 'Up to 0.5 GB a day', 'Up to 100 GB']) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   await enter('Burn');
@@ -691,18 +738,18 @@ it('links to both privacy policies before science starts', async () => {
 
 it('starts a cause that was agreed to before at once, with the saved options', async () => {
   agreed('science');
-  const saved = { ...OPTIONS, mobileBytes: 1e9, renewalDay: 20, onlyCharging: true };
-  giver.getOptions.mockReturnValue(saved);
+  const known = { ...OPTIONS, mobileBytes: 1e9, renewalDay: 20, onlyCharging: true };
+  saved = known;
   await render(<App />);
   await enter('Internet science');
-  expect(giver.start).toHaveBeenCalledWith({ ...saved, cause: 'science' });
+  expect(giver.start).toHaveBeenCalledWith({ ...known, cause: 'science' });
   expect(giver.agree).not.toHaveBeenCalled();
   expect(screen.getByText('Ready to help')).toBeTruthy();
 });
 
 it('asks once before it changes to another cause', async () => {
   agreed('relay', 'science');
-  giver.getOptions.mockReturnValue(OPTIONS);
+  saved = OPTIONS;
   giver.getStatus.mockReturnValue(GIVING);
   await render(<App />);
   await enter('Internet science');
@@ -716,7 +763,6 @@ it('asks once before it changes to another cause', async () => {
   expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, cause: 'science' });
 
   // The agreement is question enough for a cause that is new.
-  aMomentLater();
   await enter('Free library');
   expect(screen.queryByText(/Move Loop/)).toBeNull();
   expect(screen.getByText(/Loop then leaves Internet science/)).toBeTruthy();
@@ -747,7 +793,7 @@ it('warns about the relay where it may be risky', async () => {
 });
 
 it('opens the room of the active cause and follows it', async () => {
-  giver.getOptions.mockReturnValue(OPTIONS);
+  saved = OPTIONS;
   giver.getStatus.mockReturnValue(GIVING);
   await render(<App />);
   expect(screen.getByTestId('scene-relay')).toBeTruthy();
@@ -768,16 +814,31 @@ it('opens the room of the active cause and follows it', async () => {
   expect(isOnHouse()).toBe(true);
 });
 
-const REST_REASONS: RestReason[] = [
-  'restarted', 'burning', 'country', 'no_network', 'vpn', 'roaming', 'metered_wifi', 'data_saver', 'network_off',
-  'allowance_used', 'too_hot', 'battery_low', 'not_charging', 'unavailable',
+const RESTING: [RestReason, string][] = [
+  ['restarted', 'Your phone was restarted. Tap Carry on to give again.'],
+  ['burning', 'A Burn run or speed test is going on. Loop carries on when it ends or you stop it.'],
+  ['country', 'The relay stays off in the country of your SIM card or network. Pick another cause.'],
+  ['no_network', 'No internet. Turn on Wi-Fi or mobile data to carry on.'],
+  ['vpn', 'Your VPN is on. Turn it off to carry on.'],
+  ['roaming', 'You are roaming, which could cost money. Connect to Wi-Fi to carry on.'],
+  ['metered_wifi', 'This Wi-Fi is metered, like most phone hotspots. Connect to another one to carry on.'],
+  ['data_saver', 'Data Saver is on. Turn it off or connect to Wi-Fi to carry on.'],
+  ['network_off', 'Giving over Wi-Fi is off. Loop carries on when your phone uses mobile data.'],
+  [
+    'allowance_used',
+    "This month's Wi-Fi allowance is used up. Loop carries on when your phone uses mobile data, or from your renewal day.",
+  ],
+  ['too_hot', 'Your phone is hot. Let it cool down, and Loop carries on.'],
+  ['battery_low', 'Battery is below 30%. Plug in to carry on.'],
+  ['not_charging', 'Loop only gives while your phone is charging. Plug in to carry on.'],
+  ['unavailable', 'Loop cannot get to work right now. It keeps trying by itself, so you can leave it on.'],
 ];
 
-it.each(REST_REASONS)('says why Loop rests: %s', async (reason) => {
+it.each(RESTING)('says why Loop rests: %s', async (reason, text) => {
   giver.getStatus.mockReturnValue({ ...GIVING, phase: 'resting', helpingNow: 0, reason });
   await render(<App />);
   expect(screen.getByText('Loop is taking a nap')).toBeTruthy();
-  expect(screen.getByText(describeRest(reason))).toBeTruthy();
+  expect(screen.getByText(text)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Stop giving' })).toBeTruthy();
   // It carries on by itself after everything but a phone restart.
   expect(screen.queryByRole('button', { name: 'Carry on' }) !== null).toBe(reason === 'restarted');
@@ -786,7 +847,7 @@ it.each(REST_REASONS)('says why Loop rests: %s', async (reason) => {
 const RESTARTED: GiveStatus = { ...GIVING, phase: 'resting', helpingNow: 0, reason: 'restarted' };
 
 it('carries on after a phone restart when asked to', async () => {
-  giver.getOptions.mockReturnValue(OPTIONS);
+  saved = OPTIONS;
   giver.getStatus.mockReturnValue(RESTARTED);
   giver.resume.mockImplementation(() => void giver.getStatus.mockReturnValue(GIVING));
   await render(<App />);
@@ -794,18 +855,6 @@ it('carries on after a phone restart when asked to', async () => {
   expect(giver.resume).toHaveBeenCalledTimes(1);
   expect(giver.start).not.toHaveBeenCalled();
   expect(screen.getByText('Loop is on duty')).toBeTruthy();
-});
-
-it('does not give after a phone restart just because a setting changed', async () => {
-  giver.getOptions.mockReturnValue(OPTIONS);
-  giver.getStatus.mockReturnValue(RESTARTED);
-  await render(<App />);
-  await press('Settings');
-  await choose('Mobile data a month', '1 GB');
-  await press('Done');
-  expect(giver.start).not.toHaveBeenCalled();
-  await press('Carry on');
-  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9 });
 });
 
 it('shows what was burned and what was given apart', async () => {
@@ -838,7 +887,7 @@ it('cannot start with both allowances off, and says why', async () => {
 
 it('sends a known cause with both allowances off to settings', async () => {
   agreed('relay');
-  giver.getOptions.mockReturnValue({ ...OPTIONS, mobileBytes: 0, wifiBytes: 0 });
+  saved = { ...OPTIONS, mobileBytes: 0, wifiBytes: 0 };
   await render(<App />);
   await enter('Open internet');
   expect(giver.start).not.toHaveBeenCalled();
@@ -858,40 +907,6 @@ it('warns that the library cannot fetch files without Wi-Fi', async () => {
   await choose('Wi-Fi a month', 'Off');
   expect(screen.getByText(/only fetched over Wi-Fi/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Agree and start' })).toBeEnabled();
-});
-
-it('tells the engine about new settings once, when they are done', async () => {
-  giver.getOptions.mockReturnValue(OPTIONS);
-  giver.getStatus.mockReturnValue(GIVING);
-  await render(<App />);
-  // Nothing changed, so giving goes on undisturbed.
-  await press('Settings');
-  await press('Done');
-  expect(giver.start).not.toHaveBeenCalled();
-
-  await press('Settings');
-  await choose('Mobile data a month', '1 GB');
-  await choose('When to give', 'While charging');
-  expect(giver.start).not.toHaveBeenCalled();
-  // The back button keeps the changes too.
-  await pressBack();
-  expect(giver.start).toHaveBeenCalledTimes(1);
-  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9, onlyCharging: true });
-});
-
-it('keeps the old settings when the engine refuses new ones, so that they can be tried again', async () => {
-  giver.getOptions.mockReturnValue(OPTIONS);
-  giver.getStatus.mockReturnValue(GIVING);
-  giver.start.mockImplementation(() => {
-    throw new Error('refused');
-  });
-  await render(<App />);
-  await press('Settings');
-  await choose('Mobile data a month', '1 GB');
-  await press('Done');
-  expect(screen.getByText('Loop could not start. Try again.')).toBeTruthy();
-  await press('Settings');
-  expect(row('Mobile data a month').getByRole('radio', { name: '5 GB' })).toBeChecked();
 });
 
 it.each([
@@ -939,7 +954,6 @@ it('offers once to keep Loop awake, after the first start of the relay or librar
   // Android runs the tests by itself.
   expect(screen.queryByText(/Xiaomi/)).toBeNull();
 
-  aMomentLater();
   await enter('Open internet');
   await press('Agree and start');
   expect(screen.getByText(/Xiaomi.*Samsung/)).toBeTruthy();
@@ -947,7 +961,6 @@ it('offers once to keep Loop awake, after the first start of the relay or librar
   expect(giver.askBatteryExemption).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/Xiaomi/)).toBeNull();
 
-  aMomentLater();
   await enter('Free library');
   await press('Agree and start');
   expect(giver.start).toHaveBeenCalledTimes(3);
@@ -987,25 +1000,8 @@ it('stays on the agreement and says so when the start fails', async () => {
   expect(screen.queryByText('Loop could not start. Try again.')).toBeNull();
 });
 
-it('does not start another cause when Stop giving is tapped twice', async () => {
-  jest.useFakeTimers();
-  agreed('relay', 'library');
-  giver.getOptions.mockReturnValue(OPTIONS);
-  giver.getStatus.mockReturnValue(GIVING);
-  await render(<App />);
-  await press('Stop giving');
-  // The rooms are back where the button was.
-  await enter('Free library');
-  await enter('Burn');
-  expect(giver.start).not.toHaveBeenCalled();
-  expect(isOnHouse()).toBe(true);
-  await act(() => jest.advanceTimersByTime(1000));
-  await enter('Free library');
-  expect(giver.start).toHaveBeenCalledTimes(1);
-});
-
 it('does not move anything when progress of giving comes in', async () => {
-  giver.getOptions.mockReturnValue(OPTIONS);
+  saved = OPTIONS;
   giver.getStatus.mockReturnValue(GIVING);
   await render(<App />);
   const begin = [jest.spyOn(Animated, 'timing'), jest.spyOn(Animated, 'loop'), jest.spyOn(Animated, 'sequence')];
@@ -1027,17 +1023,228 @@ it('tells screen readers why Loop rests, but not about every person', async () =
   expect(liveRegion('Loop is on duty')).toBe('polite');
   expect(liveRegion('2 people are getting through')).toBeUndefined();
   await act(() => emitGive({ ...GIVING, phase: 'resting', reason: 'vpn' }));
-  expect(liveRegion(describeRest('vpn'))).toBe('polite');
+  expect(liveRegion(/^Your VPN is on/)).toBe('polite');
 });
 
 it('looks again when the app comes back to the front', async () => {
-  const listen = jest.spyOn(AppState, 'addEventListener');
   await render(<App />);
   giver.getStatus.mockReturnValue(GIVING);
   giver.relayCountry.mockReturnValue('warn');
-  const [, listener] = listen.mock.calls.find(([event]) => event === 'change')!;
-  await act(() => listener('background' as never));
+  await goTo('background');
   expect(isOnHouse()).toBe(true);
-  await act(() => listener('active' as never));
+  await goTo('active');
   expect(screen.getByText('2 people are getting through')).toBeTruthy();
+});
+
+// Allowances protect the user's money, so they must be saved whatever happens next.
+
+it.each(['Done', 'background'] as const)('remembers settings changed while giving is off: %s', async (way) => {
+  agreed('relay');
+  saved = OPTIONS;
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', 'Off');
+  await (way === 'Done' ? press('Done') : goTo('background'));
+  expect(giver.start).not.toHaveBeenCalled();
+
+  await reopen();
+  await enter('Open internet');
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 0 });
+});
+
+it('remembers settings from before the first start', async () => {
+  await render(<App />);
+  await press('Settings');
+  await choose('Wi-Fi a month', '10 GB');
+  await press('Done');
+  await reopen();
+  await enter('Free library');
+  isChosen('Wi-Fi a month', '10 GB');
+});
+
+it('saves settings after a phone restart without giving, also for Carry on in the notification', async () => {
+  saved = OPTIONS;
+  giver.getStatus.mockReturnValue(RESTARTED);
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', '1 GB');
+  await press('Done');
+  expect(giver.saveOptions).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9 });
+  expect(giver.start).not.toHaveBeenCalled();
+  // The engine carries on with what it has saved.
+  await press('Carry on');
+  expect(giver.resume).toHaveBeenCalledTimes(1);
+  expect(giver.start).not.toHaveBeenCalled();
+});
+
+it('hands new settings to the running cause once, when they are done', async () => {
+  saved = OPTIONS;
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  // Nothing changed, so giving goes on undisturbed.
+  await press('Settings');
+  await press('Done');
+  expect(giver.start).not.toHaveBeenCalled();
+
+  await press('Settings');
+  await choose('Mobile data a month', 'Off');
+  await choose('Mobile data a month', '1 GB');
+  await choose('When to give', 'While charging');
+  expect(giver.start).not.toHaveBeenCalled();
+  // The back button keeps the changes too.
+  await pressBack();
+  expect(giver.start).toHaveBeenCalledTimes(1);
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9, onlyCharging: true });
+});
+
+it('hands new settings to the running cause when the app is left, and not a second time', async () => {
+  saved = OPTIONS;
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', 'Off');
+  await goTo('background');
+  expect(giver.start).toHaveBeenCalledTimes(1);
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 0 });
+  await goTo('active');
+  isChosen('Mobile data a month', 'Off');
+  await press('Done');
+  expect(giver.start).toHaveBeenCalledTimes(1);
+});
+
+it('does not start giving again when it was stopped while settings were open', async () => {
+  saved = OPTIONS;
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', '1 GB');
+  // Stopped in the notification, and the report has not come in yet.
+  giver.getStatus.mockReturnValue(GIVE_OFF);
+  await press('Done');
+  expect(giver.start).not.toHaveBeenCalled();
+  expect(giver.saveOptions).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9 });
+});
+
+/** The engine refuses to start and turns giving off. */
+const refuse = () =>
+  giver.start.mockImplementation(() => {
+    giver.getStatus.mockReturnValue(GIVE_OFF);
+    throw new Error('refused');
+  });
+
+it('keeps new settings when the engine refuses to go on with them', async () => {
+  agreed('relay');
+  saved = OPTIONS;
+  giver.getStatus.mockReturnValue(GIVING);
+  refuse();
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', 'Off');
+  await press('Done');
+  expect(screen.getByText('Loop could not start. Try again.')).toBeTruthy();
+  await enter('Open internet');
+  expect(giver.start).toHaveBeenLastCalledWith({ ...OPTIONS, mobileBytes: 0 });
+  await reopen();
+  await press('Settings');
+  isChosen('Mobile data a month', 'Off');
+});
+
+it('keeps the allowances of an agreement when the start is refused', async () => {
+  refuse();
+  await render(<App />);
+  await enter('Open internet');
+  await choose('Mobile data a month', 'Off');
+  await press('Agree and start');
+  await reopen();
+  // Agreed to by now, so the next tap starts at once.
+  await enter('Open internet');
+  expect(giver.start).toHaveBeenLastCalledWith({ ...OPTIONS, mobileBytes: 0 });
+});
+
+// The second half of a double tap lands on whatever has taken the place of the button.
+
+it('ignores the second half of a double tap after every change of screen', async () => {
+  agreed('relay', 'library');
+  saved = OPTIONS;
+  giver.libraryBytes.mockReturnValue(1.2e9);
+  await render(<App />);
+  await enter('Internet science');
+  await press('Not now');
+  await pressAgain(/^Free library/);
+  await press('Settings');
+  await press('Done');
+  await pressAgain(/^Open internet/);
+  expect(giver.start).not.toHaveBeenCalled();
+
+  // A question that opens or closes is a change as well.
+  await press('Settings');
+  await press('Delete library files');
+  await pressAgain('Yes, delete them');
+  expect(giver.deleteLibrary).not.toHaveBeenCalled();
+  await press('Renewal day: Day 1');
+  await pick('15');
+  await touch(row('Wi-Fi a month').getByRole('radio', { name: '200 GB' }));
+  isChosen('Wi-Fi a month', '50 GB');
+  await press('Done');
+
+  await enter('Burn');
+  await pressAgain('Check speed');
+  expect(engine.measureSpeed).not.toHaveBeenCalled();
+  await press('Skip the test');
+  await pressAgain('Yes, use 50.0 GB');
+  expect(engine.start).not.toHaveBeenCalled();
+});
+
+it('ignores the second half of a double tap when giving starts, moves or stops', async () => {
+  agreed('relay', 'library');
+  saved = OPTIONS;
+  await render(<App />);
+  await enter('Open internet');
+  await pressAgain('Stop giving');
+  expect(giver.stop).not.toHaveBeenCalled();
+  await enter('Free library');
+  await pressAgain('Yes, move Loop');
+  expect(giver.start).toHaveBeenCalledTimes(1);
+  await press('Not now');
+  await press('Stop giving');
+  await pressAgain(/^Free library/);
+  await pressAgain(/^Burn/);
+  expect(giver.start).toHaveBeenCalledTimes(1);
+  expect(isOnHouse()).toBe(true);
+  await enter('Free library');
+  expect(giver.start).toHaveBeenCalledTimes(2);
+});
+
+it('does not stop answering when the clock of the phone is set back', async () => {
+  saved = OPTIONS;
+  await render(<App />);
+  await enter('Open internet');
+  await press('Agree and start');
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000);
+  await press('Stop giving');
+  expect(giver.stop).toHaveBeenCalledTimes(1);
+});
+
+const styleOf = (element: Element | null) => StyleSheet.flatten(element?.props.style) ?? {};
+
+it.each(['relay', 'science', 'library'] as const)('keeps Stop giving of the %s on a small screen', async (cause) => {
+  giver.getStatus.mockReturnValue({ ...GIVING, cause });
+  await render(<App />);
+  // The open room comes right after the roof, whichever cause it is.
+  const names = screen.getAllByRole('button').map((button) => button.props.accessibilityLabel ?? 'Stop giving');
+  expect(names.slice(0, 3)).toEqual(['Statistics', 'Settings', 'Stop giving']);
+  // The roof and the open room ask for less than the screen, which is 640 high here, and the scene for next to nothing.
+  const scene = screen.getByTestId(`scene-${cause}`).parent!.parent!;
+  expect(styleOf(scene).minHeight).toBeLessThanOrEqual(70);
+  expect(styleOf(screen.getByTestId('first screen')).minHeight).toBeLessThan(640);
+});
+
+it('has room for Loop at work above the card', async () => {
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  const layout = { nativeEvent: { layout: { width: 390, height: 330 } } };
+  await fireEvent(screen.getByTestId('scene-relay'), 'layout', layout);
+  await press('Loop the lifeguard is helping');
+  // Scenes keep everything that matters in their upper two thirds, so the card may cover the rest.
+  expect(styleOf(screen.getByTestId('scene-relay').parent)).toMatchObject({ position: 'absolute', height: '150%' });
 });

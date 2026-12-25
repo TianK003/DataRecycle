@@ -6,6 +6,8 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import io.github.tiank003.datarecycle.burnengine.LoopNotification.manager
+import io.github.tiank003.datarecycle.burnengine.core.give.GivePhase
 import io.github.tiank003.datarecycle.burnengine.core.give.nextTestAt
 import kotlin.random.Random
 
@@ -15,7 +17,9 @@ class ScienceJob : JobService() {
 
   override fun onStartJob(params: JobParameters): Boolean {
     isNextPlanned = false
+    showNotification()
     GiveController.runOneTest(applicationContext) {
+      manager(applicationContext).cancel(GiveNotification.ID)
       planNext()
       jobFinished(params, false)
     }
@@ -29,6 +33,14 @@ class ScienceJob : JobService() {
     planNext()
     // Android's own retry would come within a minute.
     return false
+  }
+
+  private fun showNotification() {
+    val status = GiveController.currentStatus(this)
+    // Otherwise the test is skipped.
+    if (status.phase != GivePhase.READY) return
+    val testing = status.copy(phase = GivePhase.GIVING, helpingNow = 1)
+    manager(this).notify(GiveNotification.ID, GiveNotification.build(this, testing))
   }
 
   @Synchronized

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Allowances, ShelfSize } from '../components/Allowances';
 import { Button, ChoiceRow } from '../components/Controls';
 import { Sheet } from '../components/Sheet';
@@ -15,12 +15,20 @@ export function GiveSettingsScreen({ give, onClose }: Props) {
   const [choices, setChoices] = useState(give.choices);
   const network = networkInUse(give.status);
 
-  // Told to the engine all at once, because giving starts anew each time.
+  // Saved all at once, so that trying out some choices does not stop and start the running cause each time.
   function done() {
     give.changeChoices(choices);
     onClose();
   }
   useBackButton(done);
+
+  // Android may end the app once it is in the background, so that is the last moment to save.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') give.changeChoices(choices);
+    });
+    return () => subscription.remove();
+  }, [give, choices]);
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>

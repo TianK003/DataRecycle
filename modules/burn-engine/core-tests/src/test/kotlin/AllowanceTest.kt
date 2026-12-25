@@ -94,7 +94,8 @@ class AllowanceTest {
   fun `a new renewal day in the middle of a month keeps the use`() {
     today = day("2027-03-15")
     // The 10th has passed already, so starting that month from zero would give a second allowance.
-    val earlier = ledger("2027-03-01", renewalDay = 1, mobile = 5).renewingOn(10)
+    val earlier = ledger("2027-03-01", renewalDay = 1, mobile = 5).apply { renewOn(10) }
+    assertEquals(10, earlier.renewalDay)
     assertEquals(5, earlier.used(MOBILE))
     today = day("2027-04-09")
     assertEquals(5, earlier.used(MOBILE))
@@ -102,7 +103,7 @@ class AllowanceTest {
     assertEquals(0, earlier.used(MOBILE))
 
     today = day("2027-03-15")
-    val later = ledger("2027-03-01", renewalDay = 1, mobile = 5).renewingOn(20)
+    val later = ledger("2027-03-01", renewalDay = 1, mobile = 5).apply { renewOn(20) }
     assertEquals(5, later.used(MOBILE))
     today = day("2027-03-20")
     assertEquals(0, later.used(MOBILE))
@@ -110,6 +111,6 @@ class AllowanceTest {
 
   @Test
   fun `a new renewal day does not carry over the use of a month that is over`() {
-    assertEquals(0, ledger("2027-02-01", renewalDay = 1, mobile = 5).renewingOn(10).used(MOBILE))
+    assertEquals(0, ledger("2027-02-01", renewalDay = 1, mobile = 5).apply { renewOn(10) }.used(MOBILE))
   }
 }

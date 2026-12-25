@@ -3,6 +3,7 @@ package io.github.tiank003.datarecycle.burnengine.core.give
 import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
 import io.github.tiank003.datarecycle.burnengine.core.SpeedTracker
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Runs one cause for weeks: starts and stops it as the rules allow, counts what it moves against the allowance and
@@ -10,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * thread and do not wait.
  */
 class GiveSession(
-  private val options: GiveOptions,
+  options: GiveOptions,
   private val ledger: AllowanceLedger,
   private val newCause: () -> GiveCause,
   private val device: () -> DeviceState,
@@ -64,7 +65,10 @@ class GiveSession(
   private var reportedAt: Long? = null
   private var reportIsLate = false
 
-  val cause: Cause get() = options.cause
+  val cause: Cause = options.cause
+
+  @Volatile private var options = options
+  private val newOptions = AtomicReference<GiveOptions?>()
 
   /** Blocks until [end] is called. */
   fun run() {
@@ -98,6 +102,18 @@ class GiveSession(
     wake()
   }
 
+  /**
+   * Goes on with other allowances and rules, without restarting the cause. False when that is not possible, because the
+   * cause itself would be different or the session is over.
+   */
+  fun change(new: GiveOptions): Boolean {
+    val sameWork = new.cause == cause && (cause != Cause.LIBRARY || new.shelfBytes == options.shelfBytes)
+    if (ended || !sameWork) return false
+    newOptions.set(new)
+    wake()
+    return true
+  }
+
   /** What is left of this month's allowance, counted up to now. */
   fun bytesLeft(network: NetworkKind): Long {
     count()
@@ -114,6 +130,10 @@ class GiveSession(
 
   private fun look() {
     val total = count()
+    newOptions.getAndSet(null)?.let {
+      options = it
+      ledger.renewOn(it.renewalDay)
+    }
     val place = Place(null, moves.get())
     val before = if (::state.isInitialized) state else null
     state = device().let { if (total == null) it.copy(countsTraffic = false) else it }
@@ -127,13 +147,16 @@ class GiveSession(
 
   private fun mayStart() = reasonToRest() == null && clock() >= mayStartAt
 
-  /** Work that must not be cut short goes on for a while, unless it may not use the network any more. */
+  /** Work that must not be cut short goes on for a while, unless the network itself is gone or no longer suitable. */
   private fun reasonToStop(run: Run): RestReason? {
     val reason = restReason(state, options, ledger::used) ?: return null
     if (!run.mustFinish) return reason
     val finishBy = run.finishBy ?: (clock() + FINISH_MILLIS).also { run.finishBy = it }
     if (clock() >= finishBy) return reason
-    return restReason(state.copy(burning = false, hot = false, batteryPercent = 100, charging = true), options) { 0 }
+    return restReason(
+      state.copy(burning = false, hot = false, batteryPercent = 100, charging = true),
+      options.copy(mobileBytes = Long.MAX_VALUE, wifiBytes = Long.MAX_VALUE),
+    ) { 0 }
   }
 
   private fun start() {

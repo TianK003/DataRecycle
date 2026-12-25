@@ -84,16 +84,18 @@ class GiveStore(context: Context) {
       prefs.getLong("ledger.mobileUsed", 0),
       prefs.getLong("ledger.wifiUsed", 0),
     )
-    return AllowanceLedger(state, prefs.getInt("ledger.renewalDay", renewalDay), LocalDate::now).renewingOn(renewalDay)
+    return AllowanceLedger(state, prefs.getInt("ledger.renewalDay", renewalDay), LocalDate::now)
+      .apply { renewOn(renewalDay) }
   }
 
   /** Waits until the ledger is on disk, along with any statistics, so that a crash right after loses nothing. */
-  fun saveLedger(state: LedgerState, renewalDay: Int) {
+  fun saveLedger(ledger: AllowanceLedger) {
+    val state = ledger.state
     prefs.edit()
       .putLong("ledger.month", state.monthStart.toEpochDay())
       .putLong("ledger.mobileUsed", state.mobileUsed)
       .putLong("ledger.wifiUsed", state.wifiUsed)
-      .putInt("ledger.renewalDay", renewalDay)
+      .putInt("ledger.renewalDay", ledger.renewalDay)
       .commit()
   }
 

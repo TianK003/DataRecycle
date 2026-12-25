@@ -13,3 +13,8 @@ android {
     versionName '1.0.0'
   }
 }
+
+dependencies {
+  // The version that React Native brings.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+}

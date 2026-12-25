@@ -1,0 +1,63 @@
+<!-- Loop at work for a cause. Shows one view at a time, like loop_scenes.xml. The pictures here are those of the relay on
+     mobile data: the notification puts in the ones of its own cause and network. All three views start hidden. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:importantForAccessibility="noHideDescendants">
+
+  <ViewFlipper
+    android:id="@+id/scene_giving"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:autoStart="true"
+    android:flipInterval="450"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/giving_1"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/relay_giving_1" />
+    <ImageView
+      android:id="@+id/giving_2"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/relay_giving_2" />
+    <ImageView
+      android:id="@+id/giving_3"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/relay_giving_3" />
+    <ImageView
+      android:id="@+id/giving_4"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/relay_giving_4" />
+  </ViewFlipper>
+
+  <ViewFlipper
+    android:id="@+id/scene_giving_rest"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:autoStart="true"
+    android:flipInterval="1100"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/giving_rest_1"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/relay_resting_1" />
+    <ImageView
+      android:id="@+id/giving_rest_2"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:src="@drawable/relay_resting_2" />
+  </ViewFlipper>
+
+  <!-- For phones with animations turned off. -->
+  <ImageView
+    android:id="@+id/scene_giving_still"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:src="@drawable/relay_giving_1"
+    android:visibility="gone" />
+</FrameLayout>

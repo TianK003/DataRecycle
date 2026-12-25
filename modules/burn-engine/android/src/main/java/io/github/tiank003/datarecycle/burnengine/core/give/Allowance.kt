@@ -15,8 +15,12 @@ fun monthStart(today: LocalDate, renewalDay: Int): LocalDate {
 data class LedgerState(val monthStart: LocalDate, val mobileUsed: Long, val wifiUsed: Long)
 
 /** Counts what is given in each allowance month. */
-class AllowanceLedger(state: LedgerState, private val renewalDay: Int, private val today: () -> LocalDate) {
+class AllowanceLedger(state: LedgerState, renewalDay: Int, private val today: () -> LocalDate) {
   var state = state
+    @Synchronized get
+    private set
+
+  var renewalDay = renewalDay
     @Synchronized get
     private set
 
@@ -38,10 +42,10 @@ class AllowanceLedger(state: LedgerState, private val renewalDay: Int, private v
 
   /** Keeps this month's use, so that changing the renewal day does not hand out a second allowance. */
   @Synchronized
-  fun renewingOn(day: Int): AllowanceLedger {
+  fun renewOn(day: Int) {
     renew()
-    val start = maxOf(state.monthStart, monthStart(today(), day))
-    return AllowanceLedger(state.copy(monthStart = start), day, today)
+    state = state.copy(monthStart = maxOf(state.monthStart, monthStart(today(), day)))
+    renewalDay = day
   }
 
   /** Only ever forward: when the clock goes back over the renewal day, the use stays. */

@@ -547,6 +547,50 @@ class GiveSessionTest {
   }
 
   @Test
+  fun `new allowances apply at once and do not restart the cause`() {
+    speed = 10
+    options = options.copy(wifiBytes = 50_000)
+    val session = session(pauseBetweenRuns = 30_000)
+    at(3_000) { assertTrue(session.change(options.copy(wifiBytes = 200_000, renewalDay = 20))) }
+    at(12_300) { assertTrue(session.change(options.copy(wifiBytes = 100_000, renewalDay = 20))) }
+    at(60_000) { assertTrue(session.change(options.copy(wifiBytes = 900_000, renewalDay = 20))) }
+    session.runUntil(70_000)
+    // Lowered below what is used already, then raised again.
+    assertEquals(listOf(0L, 60_000L), started.map { it.first })
+    assertEquals(listOf(12_300L, 70_000L), stopped)
+    assertEquals(listOf(ready, resting(RestReason.ALLOWANCE_USED), ready), shown())
+    // A new renewal day keeps the use.
+    assertEquals(20, ledger.renewalDay)
+    assertEquals(223_000, ledger.used(WIFI))
+  }
+
+  @Test
+  fun `new allowances do not cut a cause that must finish, not even when they are off`() {
+    val session = session(newCause = ::lasting)
+    at(1_000) { listener.helpingNow(1) }
+    at(5_000) { assertTrue(session.change(options.copy(wifiBytes = 1_000))) }
+    at(8_000) { assertTrue(session.change(options.copy(wifiBytes = 0))) }
+    at(20_000) { listener.helpingNow(0) }
+    session.runUntil(30_000)
+    assertEquals(listOf(20_000L), stopped)
+    assertEquals(resting(RestReason.NETWORK_OFF), shown().last())
+  }
+
+  @Test
+  fun `only a session that is not over takes new options, and only for the same work`() {
+    val relay = session()
+    assertTrue(relay.change(options.copy(shelfBytes = 9)))
+    assertFalse(relay.change(options.copy(cause = Cause.LIBRARY)))
+    relay.end()
+    assertFalse(relay.change(options))
+
+    options = options.copy(cause = Cause.LIBRARY)
+    val library = session()
+    assertTrue(library.change(options.copy(mobileBytes = 1)))
+    assertFalse(library.change(options.copy(shelfBytes = 9)))
+  }
+
+  @Test
   fun `an end before the first look starts nothing`() {
     val session = session()
     session.end()

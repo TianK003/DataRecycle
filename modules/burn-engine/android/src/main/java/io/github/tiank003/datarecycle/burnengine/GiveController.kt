@@ -106,16 +106,19 @@ object GiveController {
 
   private fun launch(context: Context, options: GiveOptions) {
     GiveNotification.clearRestarted(context)
+    // Restarting would cost the relay its pause and cut a science test short, so that only happens when it has to.
+    val goesOn = session?.change(options) ?: false
     // If the service has a session, it makes a new one with the new options as soon as this one has stopped.
-    session?.end()
+    if (!goesOn) session?.end()
     if (options.cause == Cause.SCIENCE) {
-      ScienceJob.schedule(context)
+      // Scheduling again would also end a job that is running a test. The next test is scheduled after it.
+      if (!isTestScheduled(context)) ScienceJob.schedule(context)
     } else {
       ScienceJob.cancel(context)
       GiveStore(context).nextTestAt = null
       if (!serving) GiveService.start(context)
     }
-    publish(statusWithoutSession(context))
+    if (!goesOn) publish(statusWithoutSession(context))
   }
 
   /** Gives on the calling thread until the user stops it, picks science, or the service is gone. Called by [GiveService]. */
@@ -255,7 +258,7 @@ object GiveController {
         if (oneTest && it.phase == GivePhase.RESTING) new.end()
       },
       onStats = store::changeStats,
-      save = { store.saveLedger(ledger.state, options.renewalDay) },
+      save = { store.saveLedger(ledger) },
       pauseBetweenRunsMillis = if (relay) RELAY_PAUSE_MILLIS else 0,
       clock = SystemClock::elapsedRealtime,
       sleep = Thread::sleep,

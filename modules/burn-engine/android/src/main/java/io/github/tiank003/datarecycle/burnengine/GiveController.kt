@@ -29,6 +29,18 @@ object GiveController {
 
   fun agreements(context: Context): Set<Cause> = emptySet()
 
+  /**
+   * Runs one science test on its own thread. [onDone] is called exactly once, on any thread: when the test ends by
+   * itself, when it is stopped, or at once when Loop rests and the test is skipped.
+   */
+  fun runOneTest(context: Context, onDone: () -> Unit) = onDone()
+
+  /** Cuts the running science test off, because Android ends its job. */
+  fun stopTest() = Unit
+
+  /** Plans the next science test, unless Give mode is off or is for another cause by now. */
+  fun scheduleTest(context: Context) = Unit
+
   /** Stops giving for as long as [block] runs, because Burn mode counts all of the app's traffic. */
   fun <T> whileBurning(context: Context, block: () -> T): T = block()
 }

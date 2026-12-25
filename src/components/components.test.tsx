@@ -1,9 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
+import type { NetworkKind } from '../../modules/burn-engine';
+import type { Cause, GivePhase } from '../../modules/burn-engine/give';
 import { Confetti, makeVolley } from './Confetti';
 import { Button, ChoiceRow } from './Controls';
 import { DataRain, makePieces, SHOWER_MS, SHOWERS } from './DataRain';
+import { GiveScene } from './GiveScene';
 import { KartRace } from './KartRace';
+import { fitStage, shiftStops } from './outfits/scenery';
 import { BODY_MOVES, CHEW, FOLLOW_FOOD, Mascot, SIGNAL, type Mood } from './Mascot';
 import { makeCurve } from '../hooks/useMoves';
 import { Ring } from './Ring';
@@ -135,7 +139,7 @@ it('keeps the kart still when animations are turned off', async () => {
   expect(stop).toHaveBeenCalledTimes(start.mock.calls.length);
 });
 
-const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad', 'racing'];
+const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad', 'racing', 'helping'];
 
 it.each(MOODS)('moves while %s', async (mood) => {
   const loop = jest.spyOn(Animated, 'loop');
@@ -153,4 +157,131 @@ it.each(MOODS)('keeps still while %s when animations are turned off', async (moo
   expect(stop).toHaveBeenCalledTimes(start.mock.calls.length);
   expect(screen.queryByTestId('snores')).toBeNull();
   expect(screen.queryByTestId('tear')).toBeNull();
+});
+
+const NAMES: Record<Cause, string> = {
+  relay: 'Loop the lifeguard',
+  science: 'Loop the professor',
+  library: 'Loop the bookworm',
+};
+const DOING: Record<GivePhase, string> = {
+  off: 'is ready to help',
+  ready: 'is ready to help',
+  giving: 'is helping',
+  resting: 'is resting',
+};
+const CAUSES = Object.keys(NAMES) as Cause[];
+const PHASES = Object.keys(DOING) as GivePhase[];
+const NETWORKS: NetworkKind[] = ['mobile', 'wifi'];
+const SCENES = CAUSES.flatMap((cause) =>
+  PHASES.flatMap((phase) => NETWORKS.map((network) => [cause, phase, network] as const)),
+);
+
+const layOut = (cause: Cause, width: number, height: number) =>
+  fireEvent(screen.getByTestId(`scene-${cause}`), 'layout', { nativeEvent: { layout: { width, height } } });
+
+/** Renders a scene and gives it a size, as the phone would. */
+async function showScene(cause: Cause, phase: GivePhase, network: NetworkKind = 'mobile', onPoke?: () => void) {
+  const view = await render(<GiveScene cause={cause} phase={phase} network={network} onPoke={onPoke} />);
+  await layOut(cause, 390, 400);
+  return view;
+}
+
+/** Loops that were started and not stopped again. */
+function countRunning() {
+  const start = jest.fn();
+  const stop = jest.fn();
+  jest.spyOn(Animated, 'loop').mockImplementation(() => ({ start, stop, reset: jest.fn() }) as never);
+  return () => start.mock.calls.length - stop.mock.calls.length;
+}
+
+it.each(SCENES)('shows the %s scene while %s on %s, and Loop can be poked', async (cause, phase, network) => {
+  const onPoke = jest.fn();
+  await showScene(cause, phase, network, onPoke);
+  await fireEvent.press(screen.getByRole('button', { name: `${NAMES[cause]} ${DOING[phase]}` }));
+  expect(onPoke).toHaveBeenCalledTimes(1);
+});
+
+it('names the outfit in every mood, and only then', async () => {
+  await render(<Mascot mood="sad" outfit="library" />);
+  expect(screen.getByRole('button', { name: 'Loop the bookworm feels unwell' })).toBeTruthy();
+  await render(<Mascot mood="helping" />);
+  expect(screen.getByRole('button', { name: 'Loop is helping' })).toBeTruthy();
+});
+
+it.each(SCENES)('keeps the %s scene still while %s on %s when animations are turned off', async (cause, phase, network) => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  const running = countRunning();
+  await showScene(cause, phase, network);
+  expect(running()).toBe(0);
+  expect(screen.queryByTestId('snores')).toBeNull();
+});
+
+it.each(CAUSES)('moves most while giving in the %s scene, and only Loop breathes while it rests', async (cause) => {
+  const running = countRunning();
+  await render(<Mascot mood="resting" outfit={cause} />);
+  const sleeping = running();
+  const count = async (phase: GivePhase) => {
+    const before = running();
+    await showScene(cause, phase);
+    return running() - before;
+  };
+  expect(await count('resting')).toBe(sleeping);
+  expect(await count('giving')).toBeGreaterThan(await count('ready'));
+});
+
+it.each(CAUSES)('does not restart the %s scene when nothing new or a new size comes in', async (cause) => {
+  const onPoke = jest.fn();
+  const loop = jest.spyOn(Animated, 'loop');
+  const { rerender } = await showScene(cause, 'giving', 'mobile', onPoke);
+  const started = loop.mock.calls.length;
+  await rerender(<GiveScene cause={cause} phase="giving" network="mobile" onPoke={onPoke} />);
+  await layOut(cause, 320, 330);
+  expect(started).toBeGreaterThan(0);
+  expect(loop).toHaveBeenCalledTimes(started);
+});
+
+it('draws a scene only once it knows its size', async () => {
+  await render(<GiveScene cause="relay" phase="ready" network="mobile" />);
+  expect(screen.queryByRole('button')).toBeNull();
+  await layOut('relay', 390, 400);
+  expect(screen.getByRole('button')).toBeTruthy();
+});
+
+it('puts fresh books on the shelf when nobody asks for them any more', async () => {
+  // Android keeps the last animated place and opacity of a view, even when the view is no longer animated.
+  const books = () => screen.getAllByTestId('book', { includeHiddenElements: true });
+  const { rerender } = await showScene('library', 'giving');
+  const flying = books();
+  await rerender(<GiveScene cause="library" phase="ready" network="mobile" />);
+  const lying = books();
+  expect(lying).toHaveLength(flying.length);
+  for (const book of lying) {
+    expect(flying.includes(book)).toBe(false);
+    expect(StyleSheet.flatten(book.props.style)).not.toHaveProperty('transform');
+    expect(StyleSheet.flatten(book.props.style)).not.toHaveProperty('opacity');
+  }
+});
+
+it.each([
+  [390, 330],
+  [390, 480],
+  [320, 400],
+  [820, 480],
+  [820, 1100],
+])('fits the stage into the upper two thirds of a room of %i by %i', (width, height) => {
+  const { unit, left, right, top, bottom } = fitStage(width, height);
+  expect((right - left) * unit).toBeCloseTo(width);
+  expect((bottom - top) * unit).toBeCloseTo(height);
+  // The stage goes from 0 to 390 and from 0 to 260.
+  for (const edge of [left, top]) expect(edge).toBeLessThanOrEqual(1e-9);
+  expect(right).toBeGreaterThanOrEqual(390 - 1e-9);
+  expect((260 - top) * unit).toBeLessThanOrEqual((height * 2) / 3 + 1e-9);
+});
+
+it('lets several things share one motion, each a part of the round ahead', () => {
+  expect(shiftStops([[0, 0], [1, 80]], 0)).toEqual({ inputRange: [0, 1], outputRange: [0, 80] });
+  expect(shiftStops([[0, 0], [1, 80]], 0.25)).toEqual({ inputRange: [0, 0.75, 0.75, 1], outputRange: [20, 80, 0, 20] });
+  // A stop at the very place where the round is cut stays.
+  expect(shiftStops([[0, 0], [0.5, 1], [1, 0]], 0.5)).toEqual({ inputRange: [0, 0.5, 0.5, 1], outputRange: [1, 0, 0, 1] });
 });

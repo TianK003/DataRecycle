@@ -51,7 +51,7 @@ export function ClosedRoom(props: ClosedProps) {
   const loop = (
     // Loop would take the taps that are meant for the room, and screen readers hear about the room instead.
     <View
-      style={small ? styles.smallLoop : styles.loop}
+      style={small ? styles.smallLoop : [styles.loop, name === 'library' && styles.withTail]}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
@@ -60,7 +60,7 @@ export function ClosedRoom(props: ClosedProps) {
         mood={small || disabled ? 'resting' : 'hungry'}
         network={network}
         outfit={name === 'burn' ? undefined : name}
-        size={small ? 44 : 104}
+        size={small ? 44 : 98}
       />
     </View>
   );
@@ -150,7 +150,9 @@ export function OpenRoom({ cause, status, choices, busy, onStop, onCarryOn }: Op
   return (
     <View style={[styles.room, styles.open, { backgroundColor: PAINT[cause].ground }]}>
       <View style={styles.scene}>
-        <GiveScene cause={cause} phase={status.phase} network={network} onPoke={poke} />
+        <View style={styles.stage}>
+          <GiveScene cause={cause} phase={status.phase} network={network} onPoke={poke} />
+        </View>
       </View>
       <View style={styles.card}>
         <View>
@@ -198,15 +200,18 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     alignContent: 'center',
-    columnGap: 14,
-    paddingHorizontal: 20,
+    columnGap: 8,
+    // With the box around Loop, this leaves 164 for the text on the smallest phones: one line for the data a day.
+    paddingHorizontal: 14,
     paddingTop: 10,
     // Keeps the text off the floor.
     paddingBottom: 28,
   },
   mirrored: { flexDirection: 'row-reverse' },
   // Wider than Loop, because outfits stick out.
-  loop: { width: 128, alignItems: 'center' },
+  loop: { width: 120, alignItems: 'center' },
+  // The bookworm's tail needs all the space on the right.
+  withTail: { alignItems: 'flex-start' },
   text: { flexGrow: 1, flexShrink: 1, gap: 4 },
   title: { fontSize: 21, fontWeight: '800', color: colors.ink },
   about: { fontSize: 16, lineHeight: 21, color: colors.ink },
@@ -219,10 +224,12 @@ const styles = StyleSheet.create({
   smallText: { flex: 1 },
   smallTitle: { fontSize: 18, fontWeight: '700', color: colors.ink },
   smallNote: { fontSize: 14, fontWeight: '600', color: '#8C1D18' },
-  open: { flexGrow: 1 },
-  scene: { flexGrow: 1, minHeight: 240, overflow: 'hidden' },
+  open: { flexGrow: 1, overflow: 'hidden' },
+  // Takes what the card leaves, so on a small screen Loop shrinks before Stop giving is pushed out of sight.
+  scene: { flexGrow: 1, minHeight: 64 },
+  // Scenes keep everything that matters in their upper two thirds. The rest goes on behind the card.
+  stage: { position: 'absolute', top: 0, left: 0, right: 0, height: '150%' },
   card: {
-    marginTop: -24,
     marginHorizontal: 14,
     marginBottom: 14,
     paddingHorizontal: 18,

@@ -1,13 +1,14 @@
 import { memo, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Ellipse, G, Path, Rect, SvgXml } from 'react-native-svg';
 import type { NetworkKind } from '../../modules/burn-engine';
 import type { Cause } from '../../modules/burn-engine/give';
 import { useMoves, type Motion, type Move } from '../hooks/useMoves';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { accents, colors } from '../theme';
+import { OUTFIT_BOX, OUTFITS } from './outfits/shapes';
 
-export type Mood = 'hungry' | 'eating' | 'resting' | 'full' | 'sad' | 'racing';
+export type Mood = 'hungry' | 'eating' | 'resting' | 'full' | 'sad' | 'racing' | 'helping';
 
 const LABELS: Record<Mood, string> = {
   hungry: 'Loop looks hungry',
@@ -16,7 +17,14 @@ const LABELS: Record<Mood, string> = {
   full: 'Loop is full and happy',
   sad: 'Loop feels unwell',
   racing: 'Loop is racing',
+  helping: 'Loop is helping',
 };
+
+/** Names the outfit. Loop is only dressed for a cause, and then waits for someone to help, not for food. */
+function describe(mood: Mood, outfit?: Cause): string {
+  if (!outfit) return LABELS[mood];
+  return (mood === 'hungry' ? 'Loop is ready to help' : LABELS[mood]).replace('Loop', `Loop ${OUTFITS[outfit].name}`);
+}
 
 /** Wi-Fi Loop matches wifiLoop in scripts/render-assets.mjs. */
 const LOOKS = {
@@ -35,6 +43,7 @@ export const BODY_MOVES: Record<Mood, readonly Move[]> = {
   full: [[1, 260], [0, 260], [-1, 260], [0, 260]],
   sad: [[1, 2600], [0, 2600]],
   racing: [[1, 80], [0, 80]],
+  helping: [[1, 720], [0, 720]],
 };
 const BLINK: readonly Move[] = [[0, 2700], [1, 90], [0, 120], [0, 900], [1, 90], [0, 120]];
 const GLANCE: readonly Move[] = [[0, 900], [-1, 250], [-1, 800], [1, 350], [1, 800], [0, 250]];
@@ -64,17 +73,20 @@ type Props = {
  * Loop, the data-eating mascot. Artwork matches assets/source/loop.svg. Skips renders that change nothing, because progress
  * comes in twice a second.
  */
-export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness = 0, network = 'mobile' }: Props) {
+export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness = 0, network = 'mobile', outfit }: Props) {
   const still = useReducedMotion();
   const eating = mood === 'eating' && !still;
   const awake = mood !== 'resting' && mood !== 'full' && !still;
   const look = LOOKS[network];
+  const wears = outfit && OUTFITS[outfit];
 
   const body = useMoves(still ? null : BODY_MOVES[mood]);
   const blink = useMoves(awake ? BLINK : null);
   const glance = useMoves(still ? null : mood === 'hungry' ? GLANCE : eating ? FOLLOW_FOOD : null);
   const chew = useMoves(eating ? CHEW : null);
-  const signal = useMoves(eating || (mood === 'racing' && !still) ? SIGNAL : null);
+  const signal = useMoves(eating || ((mood === 'racing' || mood === 'helping') && !still) ? SIGNAL : null);
+  // Loop helps for hours, so the signal jumps less, and the outer wave stays clear of the inner one.
+  const [outer, inner] = mood === 'helping' ? [0.75, 0.85] : [0.5, 1.15];
   const [poke] = useState(() => new Animated.Value(0));
 
   function handlePress() {
@@ -105,15 +117,16 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
     <Pressable
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={LABELS[mood]}
+      accessibilityLabel={describe(mood, outfit)}
       accessibilityHint="Pokes Loop"
       style={{ width: size, height: size }}
     >
       <Layer origin="92%" transform={[{ scaleX: belly }]}>
         <Layer origin="92%" transform={[{ scaleX: between(poke, 1, 1.14) }, { scaleY: between(poke, 1, 0.82) }]}>
           <Layer origin="92%" transform={pose}>
+            {wears?.behind && <Clothes shapes={wears.behind(look.body, look.feet)} />}
             {/* Signal bars, or Wi-Fi waves, jump like a strong connection while Loop eats. */}
-            <Layer origin="23%" transform={[{ scaleY: between(signal, 1, 0.5) }]}>
+            <Layer origin="23%" transform={[{ scaleY: between(signal, 1, outer) }]}>
               <Art>
                 {network === 'wifi' ? (
                   <Path d="M75 11 Q100 -5 125 11" {...LINE} />
@@ -124,8 +137,9 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
                   </>
                 )}
               </Art>
+              {network === 'mobile' && wears?.outerBars && <Clothes shapes={wears.outerBars} />}
             </Layer>
-            <Layer origin="23%" transform={[{ scaleY: between(signal, eating ? 0.6 : 1, 1.15) }]}>
+            <Layer origin="23%" transform={[{ scaleY: between(signal, eating ? 0.6 : 1, inner) }]}>
               <Art>
                 {network === 'wifi' ? (
                   <>
@@ -136,6 +150,7 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
                   <Rect x="95" y="16" width="10" height="30" rx="5" fill={colors.ink} />
                 )}
               </Art>
+              {network === 'mobile' && wears?.middleBar && <Clothes shapes={wears.middleBar} />}
             </Layer>
             <Layer>
               <Art>
@@ -149,9 +164,11 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
                 <Circle cx="150" cy="118" r="8" fill={look.cheeks} opacity="0.8" />
               </Art>
             </Layer>
+            {wears && <Clothes shapes={wears.body} />}
             <Layer origin="47%" transform={[{ scaleY: between(blink, 1, 0.08) }]}>
               <Eyes mood={mood} glance={glance} size={size} />
             </Layer>
+            {wears?.face && <Clothes shapes={wears.face} />}
             {mood === 'racing' && (
               <Layer>
                 <Art>
@@ -164,6 +181,7 @@ export const Mascot = memo(function Mascot({ mood, onPoke, size = 200, fullness 
                 <Mouth mood={mood} />
               </Art>
             </Layer>
+            {wears?.head && <Clothes shapes={wears.head} />}
           </Layer>
         </Layer>
       </Layer>
@@ -195,6 +213,21 @@ const Art = ({ children }: { children: ReactNode }) => (
     {children}
   </Svg>
 );
+
+const OUTFIT_VIEW = `${OUTFIT_BOX.x} ${OUTFIT_BOX.y} ${OUTFIT_BOX.width} ${OUTFIT_BOX.height}`;
+
+/** One layer of an outfit. Lies over Loop's grid, but is larger, because outfits stick out. */
+const Clothes = memo(function Clothes({ shapes }: { shapes: string }) {
+  return (
+    <View style={styles.clothes} pointerEvents="none">
+      <SvgXml
+        width="100%"
+        height="100%"
+        xml={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${OUTFIT_VIEW}">${shapes}</svg>`}
+      />
+    </View>
+  );
+});
 
 function Eyes({ mood, glance, size }: { mood: Mood; glance: Motion; size: number }) {
   if (mood === 'full' || mood === 'resting') {
@@ -296,3 +329,14 @@ function Tear({ size }: { size: number }) {
     </Animated.View>
   );
 }
+
+/** Loop's grid is 200 wide and high, so half of a length on it is the percentage. */
+const styles = StyleSheet.create({
+  clothes: {
+    position: 'absolute',
+    left: `${OUTFIT_BOX.x / 2}%`,
+    top: `${OUTFIT_BOX.y / 2}%`,
+    width: `${OUTFIT_BOX.width / 2}%`,
+    height: `${OUTFIT_BOX.height / 2}%`,
+  },
+});

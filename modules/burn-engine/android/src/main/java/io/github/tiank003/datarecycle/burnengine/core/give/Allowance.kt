@@ -12,7 +12,13 @@ fun monthStart(today: LocalDate, renewalDay: Int): LocalDate {
 }
 
 /** What was given in the allowance month that began on [monthStart]. */
-data class LedgerState(val monthStart: LocalDate, val mobileUsed: Long, val wifiUsed: Long)
+data class LedgerState(
+  val monthStart: LocalDate,
+  val mobileUsed: Long,
+  val wifiUsed: Long,
+  /** The start of a later month that the clock had reached before it went back. The use belongs to that month too. */
+  val laterStart: LocalDate? = null,
+)
 
 /** Counts what is given in each allowance month. */
 class AllowanceLedger(state: LedgerState, renewalDay: Int, private val today: () -> LocalDate) {
@@ -48,9 +54,23 @@ class AllowanceLedger(state: LedgerState, renewalDay: Int, private val today: ()
     renewalDay = day
   }
 
-  /** Only ever forward: when the clock goes back over the renewal day, the use stays. */
+  /** Only a month that has not been seen yet starts at zero. A clock that goes back and forth does not renew anything. */
   private fun renew() {
-    val start = monthStart(today(), renewalDay)
-    if (start > state.monthStart) state = LedgerState(start, 0, 0)
+    val today = today()
+    val start = monthStart(today, renewalDay)
+    val later = state.laterStart
+    state = when {
+      later != null && later in start..today -> state.copy(monthStart = start, laterStart = null)
+      start > state.monthStart -> LedgerState(start, 0, 0)
+      // The clock was wrong before or is wrong now. Without this, one wrong year would block every renewal until then.
+      state.monthStart > today.plusDays(CLOCK_SLACK_DAYS) ->
+        state.copy(monthStart = start, laterStart = later ?: state.monthStart)
+      else -> return
+    }
+  }
+
+  private companion object {
+    /** Time zones alone can move the date back by this much. */
+    const val CLOCK_SLACK_DAYS = 2L
   }
 }

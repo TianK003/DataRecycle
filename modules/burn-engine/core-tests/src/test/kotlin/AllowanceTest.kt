@@ -91,6 +91,47 @@ class AllowanceTest {
   }
 
   @Test
+  fun `a clock that was far ahead once does not block the months until then`() {
+    val ledger = ledger("2027-03-01", mobile = 5)
+    today = day("2029-06-10")
+    ledger.add(MOBILE, 6)
+    today = day("2027-03-15")
+    assertEquals(6, ledger.used(MOBILE))
+    assertEquals(day("2027-03-01"), ledger.state.monthStart)
+    ledger.add(MOBILE, 1)
+    today = day("2027-03-31")
+    assertEquals(7, ledger.used(MOBILE))
+    today = day("2027-04-01")
+    assertEquals(0, ledger.used(MOBILE))
+  }
+
+  @Test
+  fun `a clock that is behind for a while and then right again does not hand out a second allowance`() {
+    // A phone can start in 1970 after its battery was empty.
+    for (wrong in listOf("1970-01-01", "2027-02-10", "2027-03-05", "2027-03-13", "2027-03-14")) {
+      val ledger = ledger("2027-03-15", renewalDay = 15, mobile = 5)
+      today = day(wrong)
+      ledger.add(MOBILE, 1)
+      assertEquals(6, ledger.used(MOBILE), wrong)
+      // Saved and loaded in between, as when the app is restarted.
+      val loaded = AllowanceLedger(ledger.state, 15) { today }
+      today = day("2027-03-20")
+      assertEquals(6, loaded.used(MOBILE), wrong)
+      today = day("2027-04-15")
+      assertEquals(0, loaded.used(MOBILE), wrong)
+    }
+  }
+
+  @Test
+  fun `a clock that jumps back twice still remembers the month`() {
+    val ledger = ledger("2027-03-15", renewalDay = 15, mobile = 5)
+    for (moment in listOf("2027-02-10", "1970-01-01", "2027-03-15")) {
+      today = day(moment)
+      assertEquals(5, ledger.used(MOBILE), moment)
+    }
+  }
+
+  @Test
   fun `a new renewal day in the middle of a month keeps the use`() {
     today = day("2027-03-15")
     // The 10th has passed already, so starting that month from zero would give a second allowance.

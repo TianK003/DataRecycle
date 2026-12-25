@@ -1,7 +1,22 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Animated, KeyboardAvoidingView, PermissionsAndroid, Platform } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import {
+  Animated,
+  AppState,
+  BackHandler,
+  KeyboardAvoidingView,
+  Linking,
+  PermissionsAndroid,
+  Platform,
+} from 'react-native';
 import App from './App';
 import BurnEngine, { type BurnStatus } from './modules/burn-engine';
+import GiveEngine, {
+  type Cause,
+  type GiveOptions,
+  type GiveStatus,
+  type RestReason,
+} from './modules/burn-engine/give';
+import { describeRest } from './src/domain/causes';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 
@@ -21,12 +36,43 @@ jest.mock('./modules/burn-engine', () => ({
   },
 }));
 
+jest.mock('./modules/burn-engine/give', () => ({
+  __esModule: true,
+  default: {
+    addListener: jest.fn(),
+    getStatus: jest.fn(),
+    getOptions: jest.fn(),
+    getStats: jest.fn(),
+    start: jest.fn(),
+    stop: jest.fn(),
+    resume: jest.fn(),
+    agree: jest.fn(),
+    getAgreements: jest.fn(),
+    relayCountry: jest.fn(),
+    libraryBytes: jest.fn(),
+    deleteLibrary: jest.fn(),
+    isBatteryExempt: jest.fn(),
+    askBatteryExemption: jest.fn(),
+  },
+}));
+
 const engine = jest.mocked(BurnEngine);
+const giver = jest.mocked(GiveEngine);
 const IDLE: BurnStatus = {
   phase: 'idle', usedBytes: 0, targetBytes: 0, bytesPerSecond: 0, reason: null, network: 'mobile',
 };
 const LINK = 'https://source.example/?key=abc';
 let emit: (status: BurnStatus) => void;
+
+const GIVE_OFF: GiveStatus = {
+  phase: 'off', cause: null, reason: null, network: 'wifi', bytesPerSecond: 0, mobileUsed: 0, wifiUsed: 0, helpingNow: 0,
+  nextTestAt: null,
+};
+const GIVING: GiveStatus = { ...GIVE_OFF, phase: 'giving', cause: 'relay', helpingNow: 2, wifiUsed: 3.2e9 };
+const OPTIONS: GiveOptions = {
+  cause: 'relay', mobileBytes: 5e9, wifiBytes: 50e9, renewalDay: 1, onlyCharging: false, shelfBytes: 2e9,
+};
+let emitGive: (status: GiveStatus) => void;
 
 beforeEach(() => {
   jest.useRealTimers();
@@ -42,10 +88,46 @@ beforeEach(() => {
   engine.loadSettings.mockReturnValue(JSON.stringify({ sourceUrl: LINK, targetGb: 50, sharePercent: 50, deadlineHours: 1 }));
   engine.measureSpeed.mockResolvedValue({ bytesPerSecond: 12_500_000, usedBytes: 100_000_000 });
   engine.getStats.mockReturnValue({ mobileBytes: 0, wifiBytes: 0, runs: 0, activeSeconds: 0, biggestRunBytes: 0 });
+
+  giver.addListener.mockImplementation((_event, listener) => {
+    emitGive = listener as typeof emitGive;
+    return { remove: jest.fn() };
+  });
+  agreed();
+  giver.getStatus.mockReturnValue(GIVE_OFF);
+  giver.getOptions.mockReturnValue(null);
+  giver.getStats.mockReturnValue({
+    mobileBytes: 0, wifiBytes: 0, peopleHelped: 0, testsDone: 0, libraryDownloaded: 0, libraryUploaded: 0,
+  });
+  giver.start.mockImplementation((options) => {
+    giver.getOptions.mockReturnValue(options);
+    giver.getStatus.mockReturnValue({ ...GIVE_OFF, phase: 'ready', cause: options.cause });
+  });
+  giver.stop.mockImplementation(() => void giver.getStatus.mockReturnValue(GIVE_OFF));
+  giver.resume.mockReset();
+  giver.relayCountry.mockReturnValue('ok');
+  giver.libraryBytes.mockReturnValue(0);
+  giver.deleteLibrary.mockResolvedValue(undefined);
+  giver.isBatteryExempt.mockReturnValue(true);
 });
+
+/** Makes the engine remember agreements, starting with these. */
+function agreed(...causes: Cause[]) {
+  giver.getAgreements.mockImplementation(() => [...causes]);
+  giver.agree.mockImplementation((cause) => void causes.push(cause));
+}
 
 const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
 const pick = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
+
+/** Presses a room of the house, or its one line. */
+const enter = (room: string) => fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${room}`) }));
+
+/** Opens the Burn screen, which is one step away from the house when there is no run. */
+async function openBurn() {
+  await render(<App />);
+  if (screen.queryByText('Where should Loop go?')) await enter('Burn');
+}
 
 /** Presses the start button and answers the question that follows. */
 async function confirm(amount: string) {
@@ -55,14 +137,14 @@ async function confirm(amount: string) {
 
 it('asks for a source before anything else', async () => {
   engine.loadSettings.mockReturnValue(null);
-  await render(<App />);
+  await openBurn();
   await press('Add a source');
   await fireEvent.changeText(screen.getByLabelText('Source link'), ` ${LINK} `);
   expect(JSON.parse(engine.saveSettings.mock.lastCall![0]).sourceUrl).toBe(LINK);
 });
 
 it('measures, shows the estimate and starts with the planned limit', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   expect(engine.measureSpeed).toHaveBeenCalledWith(LINK, 50_000_000_000, 'mobile');
   // 49.9 GB at half of 100 Mbps.
@@ -81,7 +163,7 @@ it('measures, shows the estimate and starts with the planned limit', async () =>
 });
 
 it('keeps the speed test while settings are open', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   expect(await screen.findByText('2 h 13 min')).toBeTruthy();
 
@@ -95,13 +177,13 @@ it('keeps the speed test while settings are open', async () => {
 
 it('explains a failed speed test', async () => {
   engine.measureSpeed.mockRejectedValue({ code: 'source_rejected' });
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   expect(await screen.findByText(/refused the link/)).toBeTruthy();
 });
 
 it('follows a run from progress to done', async () => {
-  await render(<App />);
+  await openBurn();
   await act(() =>
     emit({ phase: 'running', usedBytes: 25e9, targetBytes: 50e9, bytesPerSecond: 12_500_000, reason: null, network: 'mobile' }),
   );
@@ -117,7 +199,7 @@ it('follows a run from progress to done', async () => {
 });
 
 it('does not start any animation again when progress comes in', async () => {
-  await render(<App />);
+  await openBurn();
   await act(() => emit(RUNNING));
   const begin = [jest.spyOn(Animated, 'timing'), jest.spyOn(Animated, 'loop'), jest.spyOn(Animated, 'sequence')];
   await act(() => emit({ ...RUNNING, usedBytes: 25.01e9 }));
@@ -128,7 +210,7 @@ it('does not start any animation again when progress comes in', async () => {
 
 it('says that a run paused by Android carries on by itself', async () => {
   engine.getStatus.mockReturnValue({ ...RUNNING, phase: 'waiting', bytesPerSecond: 0, reason: 'stopped_by_system' });
-  await render(<App />);
+  await openBurn();
   expect(screen.getByText('Android paused the run. It carries on by itself.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Carry on' })).toBeNull();
 });
@@ -137,7 +219,7 @@ it('offers to continue an interrupted run', async () => {
   engine.getStatus.mockReturnValue({
     phase: 'stopped', usedBytes: 5e9, targetBytes: 50e9, bytesPerSecond: 0, reason: 'stopped_by_system', network: 'mobile',
   });
-  await render(<App />);
+  await openBurn();
   expect(screen.getByText('Android paused the run. You can carry on from here.')).toBeTruthy();
   await press('Carry on');
   expect(engine.resume).toHaveBeenCalledWith(LINK);
@@ -149,7 +231,7 @@ const FAILED: BurnStatus = {
 
 it.each(['stopped', 'failed'] as const)('carries on a %s run with a link fixed in settings', async (phase) => {
   engine.getStatus.mockReturnValue({ ...FAILED, phase });
-  await render(<App />);
+  await openBurn();
   await press('Settings');
   await fireEvent.changeText(screen.getByLabelText('Source link'), 'https://source.example/?key=new');
   await press('Done');
@@ -161,7 +243,7 @@ it.each(['stopped', 'failed'] as const)('carries on a %s run with a link fixed i
 it('asks for a source instead of carrying on without a valid link', async () => {
   engine.loadSettings.mockReturnValue(null);
   engine.getStatus.mockReturnValue(FAILED);
-  await render(<App />);
+  await openBurn();
   expect(screen.queryByRole('button', { name: 'Carry on' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
   await press('Add a source');
@@ -180,7 +262,7 @@ async function changeLink(link: string) {
 }
 
 it('checks again and counts every test towards the target', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   engine.measureSpeed.mockResolvedValue({ bytesPerSecond: 2_500_000, usedBytes: 50_000_000 });
   await press('Check again');
@@ -193,7 +275,7 @@ it('checks again and counts every test towards the target', async () => {
 });
 
 it('forgets the measured speed, but not the data used, when the link changes', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await changeLink(OTHER_LINK);
   expect(screen.queryByRole('button', { name: 'Use 50.0 GB' })).toBeNull();
@@ -207,7 +289,7 @@ it('forgets the measured speed, but not the data used, when the link changes', a
 });
 
 it('forgets the data used by tests when a run is discarded', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await act(() => emit({ ...RUNNING, phase: 'done', usedBytes: 50e9, bytesPerSecond: 0 }));
   await press('Feed Loop again');
@@ -220,7 +302,7 @@ it('forgets the data used by tests when a run is discarded', async () => {
 it('copes when the tests alone reach the target', async () => {
   engine.loadSettings.mockReturnValue(JSON.stringify({ sourceUrl: LINK, targetGb: 1 }));
   engine.measureSpeed.mockResolvedValue({ bytesPerSecond: 12_500_000, usedBytes: 600_000_000 });
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await press('Check again');
   expect(screen.getByText('under a minute')).toBeTruthy();
@@ -229,7 +311,7 @@ it('copes when the tests alone reach the target', async () => {
 });
 
 it('cannot start while the speed is being checked again', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   engine.measureSpeed.mockReturnValue(new Promise(() => {}));
   await press('Check again');
@@ -239,7 +321,7 @@ it('cannot start while the speed is being checked again', async () => {
 
 it('clears the error when settings are opened', async () => {
   engine.measureSpeed.mockRejectedValue({ code: 'source_rejected' });
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await changeLink(OTHER_LINK);
   expect(screen.queryByText(/refused the link/)).toBeNull();
@@ -253,7 +335,7 @@ it.each([
   ['source_unreachable', 'Could not reach the source. Try again in a while.'],
 ])('words a %s speed test failure as a test, not a run', async (code, message) => {
   engine.measureSpeed.mockRejectedValue({ code });
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   expect(screen.getByText(message)).toBeTruthy();
 });
@@ -269,7 +351,7 @@ it.each(['start', 'resume'] as const)('can %s only once while asking about notif
   let grant!: (value: 'granted') => void;
   onAndroid13(new Promise<'granted'>((resolve) => (grant = resolve)));
   if (action === 'resume') engine.getStatus.mockReturnValue(FAILED);
-  await render(<App />);
+  await openBurn();
   if (action === 'start') await press('Check speed');
   const name = action === 'start' ? 'Use 50.0 GB' : 'Carry on';
   if (action === 'start') await confirm('50.0 GB');
@@ -284,7 +366,7 @@ it.each(['start', 'resume'] as const)('can %s only once while asking about notif
 
 it('starts even if asking about notifications fails', async () => {
   onAndroid13(Promise.reject(new Error('No activity')));
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await confirm('50.0 GB');
   expect(engine.start).toHaveBeenCalled();
@@ -292,7 +374,7 @@ it('starts even if asking about notifications fails', async () => {
 
 it('shows a new run without waiting for its first report', async () => {
   engine.start.mockImplementation(() => engine.getStatus.mockReturnValue({ ...RUNNING, usedBytes: 100e6 }));
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await confirm('50.0 GB');
   expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
@@ -301,7 +383,7 @@ it('shows a new run without waiting for its first report', async () => {
 it.each(['running', 'idle'] as const)('answers a poke while %s, for a few seconds', async (phase) => {
   jest.useFakeTimers();
   engine.getStatus.mockReturnValue(phase === 'idle' ? IDLE : RUNNING);
-  await render(<App />);
+  await openBurn();
   const loop = phase === 'idle' ? 'Loop looks hungry' : 'Loop is munching data';
   await press(loop);
   await act(() => jest.advanceTimersByTime(2000));
@@ -315,7 +397,7 @@ it.each(['running', 'idle'] as const)('answers a poke while %s, for a few second
 });
 
 it('drops the answer to a poke when the phase changes', async () => {
-  await render(<App />);
+  await openBurn();
   await act(() => emit(RUNNING));
   await press('Loop is munching data');
   await act(() => emit({ ...RUNNING, phase: 'done', usedBytes: 50e9 }));
@@ -324,32 +406,34 @@ it('drops the answer to a poke when the phase changes', async () => {
   expect(screen.queryByText('Boop!')).toBeNull();
 });
 
+/** How screen readers are told about changes to this text, if at all. */
+function liveRegion(text: string | RegExp) {
+  for (let node = screen.getByText(text) as ReturnType<typeof screen.getByText> | null; node; node = node.parent) {
+    if (!node.props.accessibilityLiveRegion) continue;
+    // On Android, React Native leaves out a View that only does layout, and its live region with it.
+    if (node.type !== 'Text') expect(node.props.collapsable).toBe(false);
+    return node.props.accessibilityLiveRegion;
+  }
+  return undefined;
+}
+
 it('tells screen readers about changes, but not about the counting', async () => {
-  await render(<App />);
-  const live = (text: string | RegExp) => {
-    for (let node = screen.getByText(text) as ReturnType<typeof screen.getByText> | null; node; node = node.parent) {
-      if (!node.props.accessibilityLiveRegion) continue;
-      // On Android, React Native leaves out a View that only does layout, and its live region with it.
-      if (node.type !== 'Text') expect(node.props.collapsable).toBe(false);
-      return node.props.accessibilityLiveRegion;
-    }
-    return undefined;
-  };
-  expect(live('Loop is hungry')).toBe('polite');
+  await openBurn();
+  expect(liveRegion('Loop is hungry')).toBe('polite');
   await press('Check speed');
-  expect(live('2 h 13 min')).toBe('polite');
+  expect(liveRegion('2 h 13 min')).toBe('polite');
 
   engine.measureSpeed.mockRejectedValue({ code: 'source_rejected' });
   await press('Check again');
-  expect(live(/refused the link/)).toBe('polite');
+  expect(liveRegion(/refused the link/)).toBe('polite');
 
   await act(() => emit(RUNNING));
-  expect(live('25.0 GB of 50.0 GB')).toBeUndefined();
+  expect(liveRegion('25.0 GB of 50.0 GB')).toBeUndefined();
 });
 
 it('puts the source link first and keeps it clear of the keyboard', async () => {
   const avoiding = jest.spyOn(KeyboardAvoidingView.prototype, 'render');
-  await render(<App />);
+  await openBurn();
   await press('Settings');
   const page = JSON.stringify(screen.toJSON());
   expect(page.indexOf('Source link')).toBeLessThan(page.indexOf('How much to use'));
@@ -357,7 +441,7 @@ it('puts the source link first and keeps it clear of the keyboard', async () => 
 });
 
 it('asks before using any data, and takes no for an answer', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await press('Use 50.0 GB');
   expect(screen.getByText('Really use 50.0 GB of mobile data?')).toBeTruthy();
@@ -368,7 +452,7 @@ it('asks before using any data, and takes no for an answer', async () => {
 });
 
 it('tests and uses Wi-Fi when the switch says so, apart from mobile data', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   await pick('Wi-Fi');
   expect(JSON.parse(engine.saveSettings.mock.lastCall![0]).network).toBe('wifi');
@@ -391,7 +475,7 @@ it('tests and uses Wi-Fi when the switch says so, apart from mobile data', async
 
 it('shows the network of the run and locks the switch until it is over', async () => {
   engine.getStatus.mockReturnValue({ ...RUNNING, network: 'wifi' });
-  await render(<App />);
+  await openBurn();
   expect(screen.getByRole('radio', { name: 'Wi-Fi' })).toBeChecked();
   expect(screen.getByRole('radio', { name: 'Mobile data' })).toBeDisabled();
   await act(() => emit(IDLE));
@@ -402,7 +486,7 @@ it('shows the network of the run and locks the switch until it is over', async (
 it('shows the statistics and keeps them up to date', async () => {
   const stats = { mobileBytes: 31.2e9, wifiBytes: 11.5e9, runs: 17, activeSeconds: 12_300, biggestRunBytes: 10e9 };
   engine.getStats.mockReturnValue(stats);
-  await render(<App />);
+  await openBurn();
   await press('Statistics');
   for (const text of ['42.7 GB', '17', '3 h 25 min', '10.0 GB', 'Mobile data: 31.2 GB', 'Wi-Fi: 11.5 GB']) {
     expect(screen.getByText(text)).toBeTruthy();
@@ -416,14 +500,14 @@ it('shows the statistics and keeps them up to date', async () => {
 
 it('races while the speed is measured', async () => {
   engine.measureSpeed.mockReturnValue(new Promise(() => {}));
-  await render(<App />);
+  await openBurn();
   await press('Check speed');
   expect(screen.getByTestId('race')).toBeTruthy();
 });
 
 it('can skip the speed test, but not the question', async () => {
   engine.loadSettings.mockReturnValue(JSON.stringify({ sourceUrl: LINK, targetGb: 20, maxMbps: 10 }));
-  await render(<App />);
+  await openBurn();
   await press('Skip the test');
   expect(engine.start).not.toHaveBeenCalled();
   expect(screen.getByText('Really use 20.0 GB of mobile data?')).toBeTruthy();
@@ -441,7 +525,7 @@ it('can skip the speed test, but not the question', async () => {
 });
 
 it('says that a share cannot be left free without a speed test', async () => {
-  await render(<App />);
+  await openBurn();
   await press('Skip the test');
   expect(screen.getByText(/cannot leave 50% of your connection free/)).toBeTruthy();
   await press('Not now');
@@ -454,7 +538,7 @@ it('says that a share cannot be left free without a speed test', async () => {
 });
 
 it('keeps the place of every button when a run stops', async () => {
-  await render(<App />);
+  await openBurn();
   await act(() => emit(RUNNING));
   const labels = ['Start over', 'Settings', 'Statistics'];
   for (const name of labels) {
@@ -471,7 +555,7 @@ it('keeps the place of every button when a run stops', async () => {
 it('does not carry on when Stop is tapped twice', async () => {
   jest.useFakeTimers();
   engine.stop.mockImplementation(() => emit({ ...RUNNING, phase: 'stopped', bytesPerSecond: 0, reason: 'stopped_by_user' }));
-  await render(<App />);
+  await openBurn();
   await act(() => emit(RUNNING));
   await press('Stop');
   await press('Carry on');
@@ -480,4 +564,451 @@ it('does not carry on when Stop is tapped twice', async () => {
   await press('Carry on');
   expect(engine.resume).toHaveBeenCalledTimes(1);
   engine.stop.mockReset();
+});
+
+// Loop's house and Give mode
+
+const ROOMS = ['Open internet', 'Internet science', 'Free library', 'Burn'];
+const isOnHouse = () => screen.queryByText('Where should Loop go?') !== null;
+
+/** Presses Android's back button. False means that nobody listens, so the app closes. */
+let pressBack: () => Promise<boolean>;
+
+beforeEach(() => {
+  const listeners: (() => boolean | null | undefined)[] = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
+    listeners.push(listener as (typeof listeners)[number]);
+    return { remove: () => void listeners.splice(listeners.indexOf(listener as (typeof listeners)[number]), 1) };
+  });
+  pressBack = async () => {
+    let handled = false;
+    await act(() => {
+      handled = listeners.at(-1)?.() === true;
+    });
+    return handled;
+  };
+});
+
+/** Lets enough time pass for a tap that is no double tap. */
+const aMomentLater = () => void jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000);
+
+/** The chips of one row, since "Off" and "10 GB" are in more than one. */
+const row = (name: string) => within(screen.getByLabelText(name));
+const choose = (title: string, choice: string) => fireEvent.press(row(title).getByRole('radio', { name: choice }));
+
+it('shows a room for every cause and Burn on the ground floor', async () => {
+  await render(<App />);
+  expect(isOnHouse()).toBe(true);
+  for (const room of ROOMS) expect(screen.getByRole('button', { name: new RegExp(`^${room}`) })).toBeEnabled();
+  for (const text of ['About 0.7 GB a day', 'About 0.5 GB a day', 'Up to 0.5 GB a day', 'Up to 100 GB']) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  await enter('Burn');
+  expect(screen.getByText('Loop is hungry')).toBeTruthy();
+  await press("Back to Loop's house");
+  expect(isOnHouse()).toBe(true);
+});
+
+it.each(['running', 'waiting', 'done', 'stopped', 'failed'] as const)('opens on the Burn screen with a %s run', async (phase) => {
+  engine.getStatus.mockReturnValue({ ...RUNNING, phase });
+  await render(<App />);
+  expect(screen.getByText('25.0 GB of 50.0 GB')).toBeTruthy();
+  // The run goes on while the house is open.
+  await press("Back to Loop's house");
+  expect(isOnHouse()).toBe(true);
+  expect(screen.queryByText('A run is going on') !== null).toBe(phase === 'running' || phase === 'waiting');
+});
+
+it('goes back to the house with the back button, and leaves the app from there', async () => {
+  await render(<App />);
+  expect(await pressBack()).toBe(false);
+
+  for (const open of [() => enter('Burn'), () => enter('Free library'), () => press('Settings'), () => press('Statistics')]) {
+    await open();
+    expect(isOnHouse()).toBe(false);
+    expect(await pressBack()).toBe(true);
+    expect(isOnHouse()).toBe(true);
+  }
+
+  // Screens that belong to Burn lead back to Burn first.
+  await enter('Burn');
+  await press('Settings');
+  expect(screen.getByLabelText('Source link')).toBeTruthy();
+  await pressBack();
+  await press('Statistics');
+  await pressBack();
+  expect(screen.getByText('Loop is hungry')).toBeTruthy();
+});
+
+it('asks for agreement and allowances before a new cause', async () => {
+  await render(<App />);
+  await enter('Free library');
+  expect(screen.getByText(/visible to anyone/)).toBeTruthy();
+  expect(row('Mobile data a month').getByRole('radio', { name: '5 GB' })).toBeChecked();
+  expect(row('Wi-Fi a month').getByRole('radio', { name: '50 GB' })).toBeChecked();
+  expect(row('Library shelf').getByRole('radio', { name: '2 GB' })).toBeChecked();
+
+  await choose('Mobile data a month', 'Off');
+  await choose('Wi-Fi a month', '20 GB');
+  await choose('Library shelf', '10 GB');
+  await press('Renewal day: 1');
+  await pick('15');
+  expect(giver.agree).not.toHaveBeenCalled();
+  await press('Agree and start');
+
+  expect(giver.agree).toHaveBeenCalledWith('library');
+  expect(giver.start).toHaveBeenCalledWith({
+    cause: 'library', mobileBytes: 0, wifiBytes: 20e9, renewalDay: 15, onlyCharging: false, shelfBytes: 10e9,
+  });
+  expect(giver.agree.mock.invocationCallOrder[0]).toBeLessThan(giver.start.mock.invocationCallOrder[0]);
+  // The room is open without waiting for the first report.
+  expect(screen.getByText('Loop is on duty')).toBeTruthy();
+  expect(screen.getByText('Ready to help')).toBeTruthy();
+});
+
+it('takes no for an answer', async () => {
+  await render(<App />);
+  await enter('Open internet');
+  expect(screen.queryByLabelText('Library shelf')).toBeNull();
+  await press('Not now');
+  expect(isOnHouse()).toBe(true);
+  expect(giver.agree).not.toHaveBeenCalled();
+  expect(giver.start).not.toHaveBeenCalled();
+});
+
+it('links to both privacy policies before science starts', async () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  await render(<App />);
+  await enter('Internet science');
+  expect(screen.getByText(/16 or older/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('link', { name: "M-Lab's privacy policy" }));
+  expect(open).toHaveBeenLastCalledWith('https://www.measurementlab.net/privacy/');
+  await fireEvent.press(screen.getByRole('link', { name: "DataRecycle's privacy policy" }));
+  expect(open).toHaveBeenLastCalledWith('https://github.com/TianK003/DataRecycle/blob/main/PRIVACY.md');
+});
+
+it('starts a cause that was agreed to before at once, with the saved options', async () => {
+  agreed('science');
+  const saved = { ...OPTIONS, mobileBytes: 1e9, renewalDay: 20, onlyCharging: true };
+  giver.getOptions.mockReturnValue(saved);
+  await render(<App />);
+  await enter('Internet science');
+  expect(giver.start).toHaveBeenCalledWith({ ...saved, cause: 'science' });
+  expect(giver.agree).not.toHaveBeenCalled();
+  expect(screen.getByText('Ready to help')).toBeTruthy();
+});
+
+it('asks once before it changes to another cause', async () => {
+  agreed('relay', 'science');
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  await enter('Internet science');
+  expect(screen.getByText('Move Loop to Internet science?')).toBeTruthy();
+  await press('Not now');
+  expect(giver.start).not.toHaveBeenCalled();
+
+  await enter('Internet science');
+  await press('Yes, move Loop');
+  expect(giver.start).toHaveBeenCalledTimes(1);
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, cause: 'science' });
+
+  // The agreement is question enough for a cause that is new.
+  aMomentLater();
+  await enter('Free library');
+  expect(screen.queryByText(/Move Loop/)).toBeNull();
+  expect(screen.getByText(/Loop then leaves Internet science/)).toBeTruthy();
+  await press('Agree and start');
+  expect(giver.start).toHaveBeenLastCalledWith({ ...OPTIONS, cause: 'library' });
+});
+
+it('closes the relay where it is dangerous', async () => {
+  agreed('relay');
+  giver.relayCountry.mockReturnValue('off');
+  await render(<App />);
+  expect(screen.getByText(/^Closed\. Running a relay/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Open internet.*Closed/ })).toBeDisabled();
+  await enter('Open internet');
+  expect(giver.start).not.toHaveBeenCalled();
+  expect(isOnHouse()).toBe(true);
+});
+
+it('warns about the relay where it may be risky', async () => {
+  giver.relayCountry.mockReturnValue('warn');
+  await render(<App />);
+  expect(screen.getByRole('button', { name: /^Open internet.*Take care/ })).toBeEnabled();
+  await enter('Open internet');
+  expect(screen.getByText(/may be risky where you are/)).toBeTruthy();
+  await press('Not now');
+  await enter('Free library');
+  expect(screen.queryByText(/may be risky/)).toBeNull();
+});
+
+it('opens the room of the active cause and follows it', async () => {
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  expect(screen.getByTestId('scene-relay')).toBeTruthy();
+  expect(screen.getByText('2 people are getting through')).toBeTruthy();
+  expect(screen.getByText('Giving over Wi-Fi')).toBeTruthy();
+  expect(screen.getByText('Wi-Fi this month: 3.2 GB of 50 GB')).toBeTruthy();
+  expect(screen.getByRole('progressbar').props.accessibilityValue.now).toBe(6);
+  // The others shrink to one line each.
+  expect(screen.queryByText('About 0.5 GB a day')).toBeNull();
+  for (const room of ROOMS.slice(1)) expect(screen.getByRole('button', { name: new RegExp(`^${room}`) })).toBeTruthy();
+
+  await act(() => emitGive({ ...GIVING, phase: 'ready', helpingNow: 0, network: 'mobile', mobileUsed: 1e9 }));
+  expect(screen.getByText('Ready to help')).toBeTruthy();
+  expect(screen.getByText('Mobile data this month: 1.0 GB of 5 GB')).toBeTruthy();
+
+  await press('Stop giving');
+  expect(giver.stop).toHaveBeenCalledTimes(1);
+  expect(isOnHouse()).toBe(true);
+});
+
+const REST_REASONS: RestReason[] = [
+  'restarted', 'burning', 'country', 'no_network', 'vpn', 'roaming', 'metered_wifi', 'data_saver', 'network_off',
+  'allowance_used', 'too_hot', 'battery_low', 'not_charging', 'unavailable',
+];
+
+it.each(REST_REASONS)('says why Loop rests: %s', async (reason) => {
+  giver.getStatus.mockReturnValue({ ...GIVING, phase: 'resting', helpingNow: 0, reason });
+  await render(<App />);
+  expect(screen.getByText('Loop is taking a nap')).toBeTruthy();
+  expect(screen.getByText(describeRest(reason))).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Stop giving' })).toBeTruthy();
+  // It carries on by itself after everything but a phone restart.
+  expect(screen.queryByRole('button', { name: 'Carry on' }) !== null).toBe(reason === 'restarted');
+});
+
+const RESTARTED: GiveStatus = { ...GIVING, phase: 'resting', helpingNow: 0, reason: 'restarted' };
+
+it('carries on after a phone restart when asked to', async () => {
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(RESTARTED);
+  giver.resume.mockImplementation(() => void giver.getStatus.mockReturnValue(GIVING));
+  await render(<App />);
+  await press('Carry on');
+  expect(giver.resume).toHaveBeenCalledTimes(1);
+  expect(giver.start).not.toHaveBeenCalled();
+  expect(screen.getByText('Loop is on duty')).toBeTruthy();
+});
+
+it('does not give after a phone restart just because a setting changed', async () => {
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(RESTARTED);
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', '1 GB');
+  await press('Done');
+  expect(giver.start).not.toHaveBeenCalled();
+  await press('Carry on');
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9 });
+});
+
+it('shows what was burned and what was given apart', async () => {
+  engine.getStats.mockReturnValue({ mobileBytes: 31.2e9, wifiBytes: 0, runs: 17, activeSeconds: 0, biggestRunBytes: 10e9 });
+  giver.getStats.mockReturnValue({
+    mobileBytes: 1.5e9, wifiBytes: 6e9, peopleHelped: 23, testsDone: 9, libraryDownloaded: 2e9, libraryUploaded: 3.1e9,
+  });
+  await render(<App />);
+  await press('Statistics');
+  const page = JSON.stringify(screen.toJSON());
+  expect(page.indexOf('Burned')).toBeLessThan(page.indexOf('eaten in total'));
+  expect(page.indexOf('eaten in total')).toBeLessThan(page.indexOf('Given'));
+  for (const text of ['7.5 GB', '23', '9', '1.6 times', 'Mobile data: 1.5 GB', 'Wi-Fi: 6.0 GB']) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.getByText('Library: 2.0 GB taken, 3.1 GB given back')).toBeTruthy();
+  await press('Back');
+  expect(isOnHouse()).toBe(true);
+});
+
+it('cannot start with both allowances off, and says why', async () => {
+  await render(<App />);
+  await enter('Open internet');
+  await choose('Mobile data a month', 'Off');
+  expect(screen.getByRole('button', { name: 'Agree and start' })).toBeEnabled();
+  await choose('Wi-Fi a month', 'Off');
+  expect(screen.getByRole('button', { name: 'Agree and start' })).toBeDisabled();
+  expect(screen.getByText(/Both are off/)).toBeTruthy();
+});
+
+it('sends a known cause with both allowances off to settings', async () => {
+  agreed('relay');
+  giver.getOptions.mockReturnValue({ ...OPTIONS, mobileBytes: 0, wifiBytes: 0 });
+  await render(<App />);
+  await enter('Open internet');
+  expect(giver.start).not.toHaveBeenCalled();
+  expect(screen.getByText('Both allowances are off')).toBeTruthy();
+  await press('Open settings');
+  expect(screen.getByText(/Both are off/)).toBeTruthy();
+  await choose('Wi-Fi a month', '10 GB');
+  await press('Done');
+  await enter('Open internet');
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 0, wifiBytes: 10e9 });
+});
+
+it('warns that the library cannot fetch files without Wi-Fi', async () => {
+  await render(<App />);
+  await enter('Free library');
+  expect(screen.queryByText(/only fetched over Wi-Fi/)).toBeNull();
+  await choose('Wi-Fi a month', 'Off');
+  expect(screen.getByText(/only fetched over Wi-Fi/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Agree and start' })).toBeEnabled();
+});
+
+it('tells the engine about new settings once, when they are done', async () => {
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  // Nothing changed, so giving goes on undisturbed.
+  await press('Settings');
+  await press('Done');
+  expect(giver.start).not.toHaveBeenCalled();
+
+  await press('Settings');
+  await choose('Mobile data a month', '1 GB');
+  await choose('When to give', 'While charging');
+  expect(giver.start).not.toHaveBeenCalled();
+  // The back button keeps the changes too.
+  await pressBack();
+  expect(giver.start).toHaveBeenCalledTimes(1);
+  expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9, onlyCharging: true });
+});
+
+it('deletes the library files after a question', async () => {
+  giver.libraryBytes.mockReturnValue(1.2e9);
+  giver.deleteLibrary.mockImplementation(async () => void giver.libraryBytes.mockReturnValue(0));
+  await render(<App />);
+  await press('Settings');
+  expect(screen.getByText('Library files use 1.2 GB of your storage.')).toBeTruthy();
+  await press('Delete library files');
+  expect(giver.deleteLibrary).not.toHaveBeenCalled();
+  await press('Yes, delete them');
+  expect(giver.deleteLibrary).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('There are no library files on your phone.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete library files' })).toBeNull();
+});
+
+it('says when the library files could not be deleted', async () => {
+  giver.libraryBytes.mockReturnValue(1.2e9);
+  giver.deleteLibrary.mockRejectedValue(new Error('busy'));
+  await render(<App />);
+  await press('Settings');
+  await press('Delete library files');
+  await press('Yes, delete them');
+  expect(screen.getByText('Could not delete the files. Try again.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Delete library files' })).toBeEnabled();
+});
+
+it('offers once to keep Loop awake, after the first start of the relay or library', async () => {
+  giver.isBatteryExempt.mockReturnValue(false);
+  await render(<App />);
+  await enter('Internet science');
+  await press('Agree and start');
+  // Android runs the tests by itself.
+  expect(screen.queryByText(/Xiaomi/)).toBeNull();
+
+  aMomentLater();
+  await enter('Open internet');
+  await press('Agree and start');
+  expect(screen.getByText(/Xiaomi.*Samsung/)).toBeTruthy();
+  await press('Allow it');
+  expect(giver.askBatteryExemption).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Xiaomi/)).toBeNull();
+
+  aMomentLater();
+  await enter('Free library');
+  await press('Agree and start');
+  expect(giver.start).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText(/Xiaomi/)).toBeNull();
+});
+
+it('does not ask to keep Loop awake when Android already does', async () => {
+  await render(<App />);
+  await enter('Open internet');
+  await press('Agree and start');
+  expect(giver.start).toHaveBeenCalled();
+  expect(screen.queryByText(/Xiaomi/)).toBeNull();
+});
+
+it('starts giving only once while asking about notifications', async () => {
+  let grant!: (value: 'granted') => void;
+  onAndroid13(new Promise<'granted'>((resolve) => (grant = resolve)));
+  await render(<App />);
+  await enter('Open internet');
+  await press('Agree and start');
+  await press('Agree and start');
+  expect(giver.start).not.toHaveBeenCalled();
+  await act(async () => grant('granted'));
+  expect(giver.start).toHaveBeenCalledTimes(1);
+});
+
+it('stays on the agreement and says so when the start fails', async () => {
+  giver.start.mockImplementation(() => {
+    throw new Error('refused');
+  });
+  await render(<App />);
+  await enter('Open internet');
+  await press('Agree and start');
+  expect(screen.getByText('Loop could not start. Try again.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Agree and start' })).toBeEnabled();
+  await press('Not now');
+  expect(screen.queryByText('Loop could not start. Try again.')).toBeNull();
+});
+
+it('does not start another cause when Stop giving is tapped twice', async () => {
+  jest.useFakeTimers();
+  agreed('relay', 'library');
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  await press('Stop giving');
+  // The rooms are back where the button was.
+  await enter('Free library');
+  await enter('Burn');
+  expect(giver.start).not.toHaveBeenCalled();
+  expect(isOnHouse()).toBe(true);
+  await act(() => jest.advanceTimersByTime(1000));
+  await enter('Free library');
+  expect(giver.start).toHaveBeenCalledTimes(1);
+});
+
+it('does not move anything when progress of giving comes in', async () => {
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  const begin = [jest.spyOn(Animated, 'timing'), jest.spyOn(Animated, 'loop'), jest.spyOn(Animated, 'sequence')];
+  const lines = () => screen.getAllByText(/./s, { includeHiddenElements: true }).length;
+  const before = lines();
+  await act(() => emitGive({ ...GIVING, bytesPerSecond: 40_000, wifiUsed: 3.4e9 }));
+  await act(() => emitGive({ ...GIVING, bytesPerSecond: 90_000, wifiUsed: 4.1e9, helpingNow: 3 }));
+  expect(screen.getByText('Wi-Fi this month: 4.1 GB of 50 GB')).toBeTruthy();
+  for (const spy of begin) expect(spy).not.toHaveBeenCalled();
+  expect(lines()).toBe(before);
+  // People come and go all day, so the card keeps its lines when Loop waits for the next one.
+  await act(() => emitGive({ ...GIVING, phase: 'ready', helpingNow: 0 }));
+  expect(lines()).toBe(before);
+});
+
+it('tells screen readers why Loop rests, but not about every person', async () => {
+  giver.getStatus.mockReturnValue(GIVING);
+  await render(<App />);
+  expect(liveRegion('Loop is on duty')).toBe('polite');
+  expect(liveRegion('2 people are getting through')).toBeUndefined();
+  await act(() => emitGive({ ...GIVING, phase: 'resting', reason: 'vpn' }));
+  expect(liveRegion(describeRest('vpn'))).toBe('polite');
+});
+
+it('looks again when the app comes back to the front', async () => {
+  const listen = jest.spyOn(AppState, 'addEventListener');
+  await render(<App />);
+  giver.getStatus.mockReturnValue(GIVING);
+  giver.relayCountry.mockReturnValue('warn');
+  const [, listener] = listen.mock.calls.find(([event]) => event === 'change')!;
+  await act(() => listener('background' as never));
+  expect(isOnHouse()).toBe(true);
+  await act(() => listener('active' as never));
+  expect(screen.getByText('2 people are getting through')).toBeTruthy();
 });

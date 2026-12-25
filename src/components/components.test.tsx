@@ -135,7 +135,7 @@ it('keeps the kart still when animations are turned off', async () => {
   expect(stop).toHaveBeenCalledTimes(start.mock.calls.length);
 });
 
-const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad', 'racing'];
+const MOODS: Mood[] = ['hungry', 'eating', 'resting', 'full', 'sad', 'racing', 'helping'];
 
 it.each(MOODS)('moves while %s', async (mood) => {
   const loop = jest.spyOn(Animated, 'loop');
@@ -153,4 +153,11 @@ it.each(MOODS)('keeps still while %s when animations are turned off', async (moo
   expect(stop).toHaveBeenCalledTimes(start.mock.calls.length);
   expect(screen.queryByTestId('snores')).toBeNull();
   expect(screen.queryByTestId('tear')).toBeNull();
+});
+
+it('names the outfit in every mood, and only then', async () => {
+  await render(<Mascot mood="sad" outfit="library" />);
+  expect(screen.getByRole('button', { name: 'Loop the bookworm feels unwell' })).toBeTruthy();
+  await render(<Mascot mood="helping" />);
+  expect(screen.getByRole('button', { name: 'Loop is helping' })).toBeTruthy();
 });

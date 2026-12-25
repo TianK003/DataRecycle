@@ -42,16 +42,22 @@ class ScienceCause(
     if (left < MIN_TEST_BYTES) return
     val ndt7 = connect() ?: return listener.unavailable()
     if (isStopped || !begin()) return
-    val result = ndt7.run({ isStopped }) { download ->
-      // Android's count can be a second behind, so the download may be missing from it.
-      minOf(left - download.bytes, bytesLeft(network)) >= download.bytesPerSecond * UPLOAD_SECONDS
-    }
+    val result = ndt7.run({ isStopped }) { download -> uploadLimit(download, left, bytesLeft(network)) }
     if (result.isComplete) listener.helped(1)
     if (result.skip != null && result.skip != Skip.STOPPED) listener.unavailable()
   }
+}
 
-  private companion object {
-    /** Nothing limits an upload but time. It takes 10 seconds, and is rarely faster than the download. */
-    const val UPLOAD_SECONDS = 13
-  }
+/** A server gives an upload 10 seconds, and uploads are rarely faster than downloads. */
+private const val UPLOAD_SECONDS = 13
+
+/**
+ * How many bytes the upload may send, or 0 when it should not run. [left] is what was left before the download. [leftNow]
+ * comes from Android's count, which can be a second behind and miss some of the download.
+ */
+fun uploadLimit(download: Measured, left: Long, leftNow: Long): Long {
+  // A broken download says nothing about the speed.
+  if (download.end != End.SERVER_CLOSED || download.bytes == 0L) return 0
+  val rest = minOf(left - download.bytes, leftNow)
+  return if (rest >= download.bytesPerSecond * UPLOAD_SECONDS) rest else 0
 }

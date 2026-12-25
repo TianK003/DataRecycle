@@ -1,7 +1,6 @@
 package io.github.tiank003.datarecycle.burnengine.core.give
 
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 import okhttp3.Call
@@ -39,6 +38,8 @@ enum class End {
   CONNECTION_LOST,
   /** The server did not end the test. */
   TIME_LIMIT,
+  /** An upload used up what it was allowed to send. */
+  ALLOWANCE,
   STOPPED,
 }
 
@@ -48,7 +49,7 @@ data class Measured(val bytes: Long, val nanos: Long, val end: End) {
 }
 
 data class Ndt7Result(val skip: Skip? = null, val download: Measured? = null, val upload: Measured? = null) {
-  val isComplete get() = download?.end == End.SERVER_CLOSED && upload?.end == End.SERVER_CLOSED
+  val isComplete get() = listOf(download, upload).all { it != null && it.end == End.SERVER_CLOSED && it.bytes > 0 }
 }
 
 /**
@@ -61,27 +62,30 @@ class Ndt7(
   private val locateUrl: String = "https://locate.measurementlab.net/v2/nearest/ndt/ndt7",
   private val nanoTime: () -> Long = System::nanoTime,
 ) {
-  private val client = client.newBuilder()
-    .retryOnConnectionFailure(false)
-    // Closes every connection at once when it is no longer used, so that nothing moves after a test.
-    .connectionPool(ConnectionPool(0, 1, TimeUnit.NANOSECONDS))
-    .build()
+  // Its own connections, so that all of them can be closed after a test.
+  private val client = client.newBuilder().retryOnConnectionFailure(false).connectionPool(ConnectionPool()).build()
 
   /**
    * Blocks until the test is over, for 30 seconds at most. Once [shouldStop] says yes, it must keep saying so.
-   * [wantsUpload] hears how the download went.
+   * [uploadLimit] hears how the download went and returns how many bytes the upload may send. With 0, there is none.
    */
-  fun run(shouldStop: () -> Boolean, wantsUpload: (Measured) -> Boolean = { true }): Ndt7Result {
+  fun run(shouldStop: () -> Boolean, uploadLimit: (Measured) -> Long = { Long.MAX_VALUE }): Ndt7Result = try {
     val lastStart = nanoTime() + TOTAL_NANOS - HALF_NANOS
-    val servers = try {
-      locate(shouldStop)
-    } catch (e: Skipped) {
-      return Ndt7Result(e.skip)
-    }
+    test(locate(shouldStop), lastStart, shouldStop, uploadLimit)
+  } catch (e: Skipped) {
+    Ndt7Result(e.skip)
+  } finally {
+    client.connectionPool.evictAll()
+  }
+
+  private fun test(
+    servers: List<Server>, lastStart: Long, shouldStop: () -> Boolean, uploadLimit: (Measured) -> Long,
+  ): Ndt7Result {
     for (server in servers) {
-      val download = measure(server.download, upload = false, lastStart, shouldStop) ?: continue
+      val download = measure(server.download, uploadLimit = null, lastStart, shouldStop) ?: continue
       // The protocol asks to go on after a lost connection. M-Lab stores the halves separately.
-      val upload = if (wantsUpload(download)) measure(server.upload, upload = true, lastStart, shouldStop) else null
+      val limit = uploadLimit(download)
+      val upload = if (limit > 0) measure(server.upload, limit, lastStart, shouldStop) else null
       return Ndt7Result(null, download, upload)
     }
     return Ndt7Result(if (shouldStop()) Skip.STOPPED else Skip.NO_SERVER)
@@ -142,9 +146,13 @@ class Ndt7(
 
   private fun request(url: HttpUrl) = Request.Builder().url(url).header("User-Agent", "DataRecycle/$appVersion")
 
-  /** Runs one half, or returns null if it did not begin before [lastStart] or the server refused. */
-  private fun measure(url: HttpUrl, upload: Boolean, lastStart: Long, shouldStop: () -> Boolean): Measured? {
+  /**
+   * Runs one half, or returns null if it did not begin before [lastStart] or the server refused. Without an [uploadLimit]
+   * it is the download.
+   */
+  private fun measure(url: HttpUrl, uploadLimit: Long?, lastStart: Long, shouldStop: () -> Boolean): Measured? {
     if (shouldStop() || nanoTime() > lastStart) return null
+    val upload = uploadLimit != null
     val messages = if (upload) messages() else emptyList()
     val connection = Connection(upload)
     val socket = client.newWebSocket(request(url).header("Sec-WebSocket-Protocol", PROTOCOL).build(), connection)
@@ -154,7 +162,8 @@ class Ndt7(
         if (connection.end != null || shouldStop() || nanoTime() > limit) return null
         Thread.sleep(1)
       }
-      val end = if (upload) send(socket, connection, messages, shouldStop) else receive(connection, shouldStop)
+      val end = if (uploadLimit == null) receive(connection, shouldStop)
+      else send(socket, connection, messages, uploadLimit, shouldStop)
       return Measured(connection.bytes.get(), connection.lastAt - connection.openedAt!!, end)
     } finally {
       // Does nothing after a normal end. Otherwise it drops the connection at once.
@@ -170,7 +179,9 @@ class Ndt7(
   }
 
   /** Sends ever larger messages, as fast as the connection takes them. */
-  private fun send(socket: WebSocket, connection: Connection, messages: List<ByteString>, shouldStop: () -> Boolean): End {
+  private fun send(
+    socket: WebSocket, connection: Connection, messages: List<ByteString>, limit: Long, shouldStop: () -> Boolean,
+  ): End {
     var size = 0
     var queued = 0L
     while (true) {
@@ -180,12 +191,15 @@ class Ndt7(
       if (sent > connection.bytes.get()) connection.moved(sent)
       if (end != null) return end
       val message = messages[size]
-      // Two messages keep the connection busy. More would only cost data once the server has finished.
-      if (connection.closingAt == null && socket.queueSize() <= message.size && socket.send(message)) {
-        queued += message.size
-        if (size < messages.lastIndex && message.size <= queued / 16) size++
-      } else {
-        Thread.sleep(1)
+      when {
+        // Two messages keep the connection busy. More would only cost data once the server has finished.
+        connection.closingAt != null || socket.queueSize() > message.size -> Thread.sleep(1)
+        queued + message.size > limit -> return End.ALLOWANCE
+        socket.send(message) -> {
+          queued += message.size
+          if (size < messages.lastIndex && message.size <= queued / 16) size++
+        }
+        else -> Thread.sleep(1)
       }
     }
   }

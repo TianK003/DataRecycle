@@ -1,8 +1,11 @@
 import io.github.tiank003.datarecycle.burnengine.core.NetworkKind
 import io.github.tiank003.datarecycle.burnengine.core.give.CauseListener
+import io.github.tiank003.datarecycle.burnengine.core.give.End
 import io.github.tiank003.datarecycle.burnengine.core.give.MIN_TEST_BYTES
+import io.github.tiank003.datarecycle.burnengine.core.give.Measured
 import io.github.tiank003.datarecycle.burnengine.core.give.Ndt7
 import io.github.tiank003.datarecycle.burnengine.core.give.ScienceCause
+import io.github.tiank003.datarecycle.burnengine.core.give.uploadLimit
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -12,7 +15,8 @@ import kotlin.test.assertTrue
 import okhttp3.mockwebserver.MockResponse
 
 class ScienceCauseTest {
-  private val gigabyte = 1_000_000_000L
+  private val megabyte = 1_000_000L
+  private val gigabyte = 1_000 * megabyte
   private var begun = 0
 
   /** Writes down what the cause reports. */
@@ -62,18 +66,47 @@ class ScienceCauseTest {
   }
 
   @Test
-  fun `skips the upload when it does not fit into the allowance`() {
-    // The fake server sends far more than 350 MB in 13 seconds.
-    FakeMLab().use { mlab ->
+  fun `lets an upload send what is left when 13 seconds of it fit`() {
+    // 25 MB a second.
+    val download = Measured(250 * megabyte, 10_000_000_000, End.SERVER_CLOSED)
+    assertEquals(325 * megabyte, uploadLimit(download, left = 575 * megabyte, leftNow = 1_000 * megabyte))
+    assertEquals(325 * megabyte, uploadLimit(download, left = 1_000 * megabyte, leftNow = 325 * megabyte))
+    assertEquals(0, uploadLimit(download, left = 574 * megabyte, leftNow = 1_000 * megabyte))
+    assertEquals(0, uploadLimit(download, left = 1_000 * megabyte, leftNow = 324 * megabyte))
+  }
+
+  @Test
+  fun `allows no upload after a broken download`() {
+    for (download in listOf(
+      Measured(0, 0, End.SERVER_CLOSED),
+      Measured(megabyte, 10_000_000_000, End.CONNECTION_LOST),
+      Measured(megabyte, 10_000_000_000, End.TIME_LIMIT),
+      Measured(megabyte, 10_000_000_000, End.STOPPED),
+    )) assertEquals(0, uploadLimit(download, left = gigabyte, leftNow = gigabyte), "$download")
+  }
+
+  @Test
+  fun `does not upload after a download that broke at once`() =
+    FakeMLab(runMillis = 0, downloadEnding = Ending.DROP).use { mlab ->
       assertEquals(listOf("helping 1", "helping 0"), mlab.cause(bytesLeft = { MIN_TEST_BYTES }).report())
       assertEquals(1, mlab.requestsTo("download").size)
       assertEquals(0, mlab.requestsTo("upload").size)
     }
-    // The allowance may shrink meanwhile, or be lowered by the user.
-    FakeMLab().use { mlab ->
-      val left = ArrayDeque(listOf(1_000 * gigabyte, 0))
+
+  @Test
+  fun `does not upload when the allowance is used up meanwhile`() = FakeMLab().use { mlab ->
+    val left = ArrayDeque(listOf(gigabyte, 0))
+    assertEquals(listOf("helping 1", "helping 0"), mlab.cause(bytesLeft = { left.removeFirst() }).report())
+    assertEquals(0, mlab.requestsTo("upload").size)
+  }
+
+  @Test
+  fun `ends an upload that is much faster than the download at the allowance`() {
+    // The download gets at most 64 KB every 100 ms, so the upload is expected to need under 9 MB.
+    FakeMLab(downloadPauseMillis = 100, uploadEnding = Ending.NEVER).use { mlab ->
+      val left = ArrayDeque(listOf(gigabyte, 20 * megabyte))
       assertEquals(listOf("helping 1", "helping 0"), mlab.cause(bytesLeft = { left.removeFirst() }).report())
-      assertEquals(0, mlab.requestsTo("upload").size)
+      assertTrue(mlab.uploadReceived.get() in 1..20 * megabyte, "${mlab.uploadReceived}")
     }
   }
 

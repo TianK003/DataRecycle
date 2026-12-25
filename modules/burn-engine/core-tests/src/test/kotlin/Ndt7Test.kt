@@ -21,9 +21,9 @@ class Ndt7Test {
   private fun FakeMLab.test(
     client: OkHttpClient = client(),
     nanoTime: () -> Long = System::nanoTime,
-    wantsUpload: (Measured) -> Boolean = { true },
+    uploadLimit: (Measured) -> Long = { Long.MAX_VALUE },
     shouldStop: () -> Boolean = { false },
-  ) = Ndt7(client, "1.2.3", locateUrl, nanoTime).run(shouldStop, wantsUpload)
+  ) = Ndt7(client, "1.2.3", locateUrl, nanoTime).run(shouldStop, uploadLimit)
 
   private fun skipOf(answer: MockResponse) = FakeMLab(locate = { answer }).use { it.test().skip }
 
@@ -80,9 +80,27 @@ class Ndt7Test {
   }
 
   @Test
-  fun `skips the upload when it is not wanted`() = FakeMLab().use { mlab ->
+  fun `is only complete with data in both halves`() {
+    val full = Measured(1, 1, End.SERVER_CLOSED)
+    val empty = Measured(0, 1, End.SERVER_CLOSED)
+    assertTrue(Ndt7Result(null, full, full).isComplete)
+    assertFalse(Ndt7Result(null, empty, full).isComplete)
+    assertFalse(Ndt7Result(null, full, empty).isComplete)
+    assertFalse(Ndt7Result(null, full, null).isComplete)
+  }
+
+  @Test
+  fun `never sends more than the limit`() = FakeMLab(uploadEnding = Ending.NEVER).use { mlab ->
+    val result = mlab.test(uploadLimit = { 10_000_000 })
+    assertEquals(End.ALLOWANCE, result.upload!!.end)
+    waitUntil { mlab.clientIsGone }
+    assertTrue(mlab.uploadReceived.get() in 1..10_000_000, "${mlab.uploadReceived}")
+  }
+
+  @Test
+  fun `skips the upload when it may not send anything`() = FakeMLab().use { mlab ->
     var heard: Measured? = null
-    val result = mlab.test(wantsUpload = { heard = it; false })
+    val result = mlab.test(uploadLimit = { heard = it; 0 })
     assertEquals(result.download, heard)
     assertNull(result.upload)
     assertFalse(result.isComplete)
@@ -100,6 +118,20 @@ class Ndt7Test {
   fun `is skipped after too many tests`() {
     val body = """{"error": {"type": "client", "title": "Too many periodic requests.", "status": 429}}"""
     assertEquals(Skip.RATE_LIMITED, skipOf(MockResponse().setResponseCode(429).setBody(body)))
+  }
+
+  @Test
+  fun `never loses an answer`() {
+    // Closing the connection too early lost one in thirty.
+    FakeMLab(locate = { MockResponse().setResponseCode(429).setBody("Too many requests") }).use { mlab ->
+      repeat(150) { assertEquals(Skip.RATE_LIMITED, mlab.test().skip) }
+    }
+  }
+
+  @Test
+  fun `leaves no connection open`() = FakeMLab().use { mlab ->
+    mlab.test()
+    waitUntil { mlab.openConnections == 0 }
   }
 
   @Test
@@ -171,7 +203,7 @@ class Ndt7Test {
       assertEquals(emptyList(), mlab.requestsTo("download"))
     }
     val hanging = listOf(
-      FakeMLab(locate = { MockResponse().setHeadersDelay(5, TimeUnit.SECONDS) }),
+      FakeMLab(locate = { MockResponse().setHeadersDelay(3, TimeUnit.SECONDS) }),
       FakeMLab(replies = listOf(Reply.HANG)),
     )
     for (fake in hanging) fake.use { mlab ->
@@ -195,11 +227,18 @@ class Ndt7Test {
   }
 
   @Test
-  fun `takes no longer than half a minute when servers hang`() {
-    FakeMLab(replies = List(4) { Reply.HANG }).use { mlab ->
-      val startedAt = System.nanoTime()
-      assertEquals(Skip.NO_SERVER, mlab.test(nanoTime = { System.nanoTime() * 10 }).skip)
-      assertTrue(millisSince(startedAt) < 3_000)
+  fun `takes no longer than half a minute`() {
+    val clock = { System.nanoTime() * 5 }
+    // Waiting 5 seconds for each of these would take 40.
+    FakeMLab(replies = List(8) { Reply.HANG }).use { mlab ->
+      val startedAt = clock()
+      assertEquals(Skip.NO_SERVER, mlab.test(nanoTime = clock).skip)
+      assertTrue(clock() - startedAt < 30_000_000_000)
+    }
+    // After 5 seconds for the first server and 13 for the download, an upload may not end in time.
+    FakeMLab(replies = listOf(Reply.HANG, Reply.ACCEPT), downloadEnding = Ending.NEVER).use { mlab ->
+      assertNull(mlab.test(nanoTime = clock).upload)
+      assertEquals(emptyList(), mlab.requestsTo("upload"))
     }
   }
 

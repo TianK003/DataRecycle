@@ -28,6 +28,8 @@ enum class Reply { ACCEPT, REFUSE, HANG, OTHER_PROTOCOL }
 /** Stands in for M-Lab's Locate service and its test servers. */
 class FakeMLab(
   private val runMillis: Long = 300,
+  /** Before every message of a download, to make it slow. */
+  private val downloadPauseMillis: Long = 0,
   private val downloadEnding: Ending = Ending.CLOSE,
   private val uploadEnding: Ending = Ending.CLOSE,
   private val replies: List<Reply> = listOf(Reply.ACCEPT),
@@ -41,6 +43,7 @@ class FakeMLab(
   val downloadSent = AtomicLong()
   val uploadReceived = AtomicLong()
   @Volatile var clientIsGone = false
+  val openConnections get() = accepted.count { !it.isClosed }
 
   init {
     // MockWebServer cannot drop a web socket, so this keeps the TCP connections under it.
@@ -64,7 +67,7 @@ class FakeMLab(
           Reply.ACCEPT -> upgrade(listener).setHeader("Sec-WebSocket-Protocol", "net.measurementlab.ndt.v7")
           Reply.OTHER_PROTOCOL -> upgrade(listener)
           Reply.REFUSE -> MockResponse().setResponseCode(503)
-          Reply.HANG -> MockResponse().setHeadersDelay(5, TimeUnit.SECONDS)
+          Reply.HANG -> MockResponse().setHeadersDelay(3, TimeUnit.SECONDS)
         }
       }
     }
@@ -105,6 +108,7 @@ class FakeMLab(
       thread(isDaemon = true) {
         val message = ByteArray(1 shl 16).toByteString()
         waitForEnd(webSocket, downloadEnding) {
+          Thread.sleep(downloadPauseMillis)
           if (webSocket.queueSize() > message.size) {
             Thread.sleep(1)
             true

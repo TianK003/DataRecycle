@@ -144,7 +144,7 @@ const poke = () => void Haptics.selectionAsync();
 export function OpenRoom({ cause, status, choices, busy, onStop, onCarryOn }: OpenProps) {
   const network = networkInUse(status);
   const resting = status.phase === 'resting';
-  const { title, detail } = describeGive(status);
+  const { title, detail } = describeGive(status, choices);
   const month = monthUse(status, choices);
   const percent = Math.round(month.share * 100);
   return (

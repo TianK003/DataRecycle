@@ -1,7 +1,12 @@
 import type { NetworkKind } from '../../modules/burn-engine';
-import type { Cause, GiveOptions, GivePhase, GiveStatus, RestReason } from '../../modules/burn-engine/give';
+import type { Cause, GiveOptions, GivePhase, GiveStatus } from '../../modules/burn-engine/give';
 import { NETWORK_NAMES } from './messages';
 import { BYTES_PER_GB, formatBytes, gbToBytes } from './units';
+
+const OUR_POLICY = {
+  label: "DataRecycle's privacy policy",
+  url: 'https://github.com/TianK003/DataRecycle/blob/main/PRIVACY.md',
+};
 
 /** Their order in the house. */
 export const CAUSES: readonly Cause[] = ['relay', 'science', 'library'];
@@ -20,7 +25,7 @@ export const CAUSE_INFO: Record<Cause, CauseInfo> = {
   relay: {
     title: 'Open internet',
     about: 'Help people in censored countries get online.',
-    expected: 'About 0.7 GB a day',
+    expected: 'Up to several GB a day',
     points: [
       {
         title: 'What Loop does',
@@ -30,7 +35,9 @@ export const CAUSE_INFO: Record<Cause, CauseInfo> = {
       },
       {
         title: 'Who sees your IP address',
-        text: "Tor's matching server, the person you help and your internet provider see your IP address. Websites do not.",
+        text:
+          "Tor's matching server, the Tor server that the traffic goes to, servers of Google and BlackBerry that help two " +
+          'devices find each other, the person you help and your internet provider see your IP address. Websites do not.',
       },
       {
         title: 'The risk',
@@ -38,9 +45,14 @@ export const CAUSE_INFO: Record<Cause, CauseInfo> = {
           'Your internet provider may notice that you run a relay. If that could get you into trouble where you are, ' +
           'pick another cause.',
       },
-      { title: 'Data', text: 'About 0.7 GB a day, less on mobile data. Downloads and uploads both count.' },
+      {
+        title: 'Data',
+        text:
+          'How much is used changes a lot from day to day. One busy person can use about 1 GB an hour, so 5 GB of mobile ' +
+          'data can be gone in an afternoon. Loop stops at your allowance. Downloads and uploads both count.',
+      },
     ],
-    links: [],
+    links: [OUR_POLICY],
   },
   science: {
     title: 'Internet science',
@@ -56,8 +68,8 @@ export const CAUSE_INFO: Record<Cause, CauseInfo> = {
       {
         title: 'What becomes public',
         text:
-          'M-Lab publishes your IP address, the time and the results. They stay public forever and anyone can see them. ' +
-          'You can stop at any time, but what is published cannot be taken back.',
+          'M-Lab publishes your IP address, the time and the results. They stay public forever, and ' +
+          'anyone can see them and use them. You can stop at any time, but what is published cannot be taken back.',
       },
       { title: 'Your age', text: 'You must be 16 or older. By agreeing you confirm that you are.' },
       {
@@ -67,13 +79,7 @@ export const CAUSE_INFO: Record<Cause, CauseInfo> = {
           'GB a day. 5 GB of mobile data lasts about 10 days. Downloads and uploads both count.',
       },
     ],
-    links: [
-      { label: "M-Lab's privacy policy", url: 'https://www.measurementlab.net/privacy/' },
-      {
-        label: "DataRecycle's privacy policy",
-        url: 'https://github.com/TianK003/DataRecycle/blob/main/PRIVACY.md',
-      },
-    ],
+    links: [{ label: "M-Lab's privacy policy", url: 'https://www.measurementlab.net/privacy/' }, OUR_POLICY],
   },
   library: {
     title: 'Free library',
@@ -101,7 +107,7 @@ export const CAUSE_INFO: Record<Cause, CauseInfo> = {
           'Downloads and uploads both count.',
       },
     ],
-    links: [],
+    links: [OUR_POLICY],
   },
 };
 
@@ -111,35 +117,68 @@ export const RELAY_COUNTRY = {
   warn: 'Take care. Running a relay may be risky where you are.',
 };
 
-const REST_REASONS: Record<RestReason, string> = {
-  restarted: 'Your phone was restarted, so Loop asks first. Tap Carry on to give again.',
-  burning: 'Burn mode is using data. Loop carries on when it is done.',
-  country: 'The relay is off in the country of your SIM card or network, to keep you safe. Pick another cause.',
-  no_network: 'No internet. Turn on Wi-Fi or mobile data to carry on.',
-  vpn: 'Your VPN is on. Turn it off to carry on.',
-  roaming: 'You are roaming, which could cost money. Connect to Wi-Fi to carry on.',
-  metered_wifi: 'This Wi-Fi is metered, like most phone hotspots. Connect to another one to carry on.',
-  data_saver: 'Data Saver is on. Turn it off or connect to Wi-Fi to carry on.',
-  network_off: 'You gave this network no allowance. Switch to the other one, or change it in settings.',
-  allowance_used: "This month's allowance is used up. Loop carries on from your renewal day, or when you raise it in settings.",
-  too_hot: 'Your phone is hot. Let it cool down, and Loop carries on.',
-  battery_low: 'Battery is below 30%. Plug in to carry on.',
-  not_charging: 'Loop only gives while your phone is charging. Plug in to carry on.',
-  // Also when Android does not count the app's data, so it does not blame the project.
-  unavailable: 'Loop cannot get to work right now. It keeps trying by itself, so you can leave it on.',
-};
+/** A speed test only starts with this much left of the allowance. The same as MIN_TEST_BYTES in the engine. */
+const TEST_BYTES = 350_000_000;
 
-export const describeRest = (reason: RestReason | null): string =>
-  REST_REASONS[reason as RestReason] ?? 'Loop carries on by itself. You can leave it on.';
+function canGiveOver(network: NetworkKind, status: GiveStatus, choices: Choices): boolean {
+  const left = network === 'wifi' ? choices.wifiBytes - status.wifiUsed : choices.mobileBytes - status.mobileUsed;
+  return left >= (status.cause === 'science' ? TEST_BYTES : 1);
+}
+
+/** Why Loop rests, and what to do or wait for. */
+export function describeRest(status: GiveStatus, choices: Choices): string {
+  const network = networkInUse(status);
+  const other = network === 'wifi' ? 'mobile' : 'wifi';
+  const here = NETWORK_NAMES[network];
+  const elsewhere = canGiveOver(other, status, choices) && `when your phone uses ${NETWORK_NAMES[other]}`;
+  switch (status.reason) {
+    case 'restarted':
+      return 'Your phone was restarted. Tap Carry on to give again.';
+    case 'burning':
+      return 'A Burn run or speed test is going on. Loop carries on when it ends or you stop it.';
+    case 'country':
+      return 'The relay stays off in the country of your SIM card or network. Pick another cause.';
+    case 'no_network':
+      return 'No internet. Turn on Wi-Fi or mobile data to carry on.';
+    case 'vpn':
+      return 'Your VPN is on. Turn it off to carry on.';
+    case 'roaming':
+      return 'You are roaming, which could cost money. Connect to Wi-Fi to carry on.';
+    case 'metered_wifi':
+      return 'This Wi-Fi is metered, like most phone hotspots. Connect to another one to carry on.';
+    case 'data_saver':
+      return 'Data Saver is on. Turn it off or connect to Wi-Fi to carry on.';
+    case 'network_off':
+      return `Giving over ${here} is off. ${elsewhere ? `Loop carries on ${elsewhere}.` : 'Pick an amount for it in settings.'}`;
+    case 'allowance_used': {
+      const used =
+        status.cause === 'science'
+          ? `Too little of the ${here} allowance is left for a speed test.`
+          : `This month's ${here} allowance is used up.`;
+      return `${used} Loop carries on ${elsewhere ? `${elsewhere}, or from your renewal day` : 'from your renewal day, or when you raise it in settings'}.`;
+    }
+    case 'too_hot':
+      return 'Your phone is hot. Let it cool down, and Loop carries on.';
+    case 'battery_low':
+      return 'Battery is below 30%. Plug in to carry on.';
+    case 'not_charging':
+      return 'Loop only gives while your phone is charging. Plug in to carry on.';
+    case 'unavailable':
+      // Also when Android does not count the app's data, so it does not blame the project.
+      return 'Loop cannot get to work right now. It keeps trying by itself, so you can leave it on.';
+    case null:
+      return 'Loop carries on by itself. You can leave it on.';
+  }
+}
 
 const people = (count: number) => (count === 1 ? '1 person' : `${count} people`);
 
 const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** What Loop is up to while a cause is on. Waiting is normal, so it must not sound like a fault. */
-export function describeGive(status: GiveStatus): { title: string; detail: string } {
+export function describeGive(status: GiveStatus, choices: Choices): { title: string; detail: string } {
   const { phase, cause, helpingNow, network, nextTestAt } = status;
-  if (phase === 'resting') return { title: 'Loop is asleep', detail: describeRest(status.reason) };
+  if (phase === 'resting') return { title: 'Loop is asleep', detail: describeRest(status, choices) };
   if (phase === 'giving') {
     const helped = people(Math.max(1, helpingNow));
     const title = {

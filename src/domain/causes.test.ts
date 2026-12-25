@@ -13,11 +13,6 @@ import {
   WIFI_GB_CHOICES,
 } from './causes';
 
-const REASONS: RestReason[] = [
-  'restarted', 'burning', 'country', 'no_network', 'vpn', 'roaming', 'metered_wifi', 'data_saver', 'network_off',
-  'allowance_used', 'too_hot', 'battery_low', 'not_charging', 'unavailable',
-];
-
 const ON: GiveStatus = {
   phase: 'giving', cause: 'relay', reason: null, network: 'wifi', bytesPerSecond: 0, mobileUsed: 0.4e9, wifiUsed: 3.2e9,
   helpingNow: 2, nextTestAt: null,
@@ -43,20 +38,38 @@ describe('causes', () => {
 
   it('names who sees the IP address of a relay', () => {
     const agreement = JSON.stringify(CAUSE_INFO.relay.points);
-    for (const word of ['matching server', 'person you help', 'internet provider', 'Websites do not', 'less on mobile data']) {
-      expect(agreement).toContain(word);
+    const words = [
+      'matching server', 'the Tor server that the traffic goes to',
+      'servers of Google and BlackBerry that help two devices find each other', 'the person you help',
+      'your internet provider', 'Websites do not',
+    ];
+    for (const word of words) expect(agreement).toContain(word);
+  });
+
+  it('warns that a relay can use a lot of data', () => {
+    // Several GB for one busy person, and almost nothing on other days.
+    expect(CAUSE_INFO.relay.expected).toBe('Up to several GB a day');
+    const agreement = JSON.stringify(CAUSE_INFO.relay.points);
+    for (const words of ['changes a lot from day to day', '1 GB an hour', 'gone in an afternoon', 'stops at your allowance']) {
+      expect(agreement).toContain(words);
     }
   });
 
   it('says that science is public forever, from 16 years on, and what it costs', () => {
     const agreement = JSON.stringify(CAUSE_INFO.science.points);
-    for (const word of ['forever', 'anyone can see', '16 or older', '160 MB at 60 Mbps', 'several GB a day', '10 days']) {
+    for (const word of ['forever', 'anyone can see them and use them', '16 or older', '160 MB at 60 Mbps', 'several GB a day', '10 days']) {
       expect(agreement).toContain(word);
     }
     expect(CAUSE_INFO.science.links.map((link) => link.url)).toEqual([
       'https://www.measurementlab.net/privacy/',
       'https://github.com/TianK003/DataRecycle/blob/main/PRIVACY.md',
     ]);
+  });
+
+  it.each(CAUSES)('%s links to our privacy policy', (cause) => {
+    expect(CAUSE_INFO[cause].links.map((link) => link.url)).toContain(
+      'https://github.com/TianK003/DataRecycle/blob/main/PRIVACY.md',
+    );
   });
 
   it('says that library files are public and that BitTorrent may not be allowed', () => {
@@ -70,32 +83,77 @@ describe('causes', () => {
     const science: GiveStatus = { ...ON, cause: 'science' };
     const texts = JSON.stringify([
       CAUSE_INFO.science,
-      describeGive(science),
-      describeGive({ ...science, phase: 'ready' }),
-      describeGive({ ...science, phase: 'ready', nextTestAt: 1_800_000_000_000 }),
+      describeGive(science, DEFAULT_CHOICES),
+      describeGive({ ...science, phase: 'ready' }, DEFAULT_CHOICES),
+      describeGive({ ...science, phase: 'ready', nextTestAt: 1_800_000_000_000 }, DEFAULT_CHOICES),
     ]);
     expect(texts).not.toMatch(/badge|streak|reward|prize|\bwin|great|thank|well done|!/i);
   });
 });
 
 describe('what Loop is doing', () => {
-  it('has its own text for every reason to rest, which says what to do', () => {
-    const texts = REASONS.map(describeRest);
-    expect(new Set(texts).size).toBe(REASONS.length);
-    const advice = /tap|turn|connect|switch|pick|raise|plug|let it cool|leave it on|carries on/i;
-    for (const text of texts) expect(text).toMatch(advice);
+  /** What the user can do, or what Loop waits for. */
+  const ADVICE: Record<RestReason, RegExp> = {
+    restarted: /Tap Carry on/,
+    burning: /carries on when it ends or you stop it/,
+    country: /Pick another cause/,
+    no_network: /Turn on Wi-Fi or mobile data/,
+    vpn: /Turn it off/,
+    roaming: /Connect to Wi-Fi/,
+    metered_wifi: /Connect to another one/,
+    data_saver: /Turn it off or connect to Wi-Fi/,
+    network_off: /when your phone uses mobile data/,
+    allowance_used: /when your phone uses mobile data, or from your renewal day/,
+    too_hot: /Let it cool down/,
+    battery_low: /Plug in/,
+    not_charging: /Plug in/,
+    unavailable: /leave it on/,
+  };
+  const rest = (reason: RestReason | null, more: Partial<GiveStatus> = {}, choices = DEFAULT_CHOICES) =>
+    describeRest({ ...ON, phase: 'resting', reason, ...more }, choices);
+
+  it.each(Object.entries(ADVICE))('says what to do about %s, in a few words', (reason, advice) => {
+    const text = rest(reason as RestReason);
+    expect(text).toMatch(advice);
+    expect(text.length).toBeLessThanOrEqual(130);
+  });
+
+  it('says that a Burn run holds up giving even while it waits itself', () => {
+    expect(rest('burning')).toMatch(/run or speed test is going on/);
+    expect(rest('burning')).not.toMatch(/using data/);
+  });
+
+  it('only sends the user to the other network when Loop can give there', () => {
+    const none = { ...DEFAULT_CHOICES, mobileBytes: 0, wifiBytes: 0 };
+    expect(rest('network_off', {}, none)).toBe('Giving over Wi-Fi is off. Pick an amount for it in settings.');
+    expect(rest('network_off', { network: 'mobile' })).toBe(
+      'Giving over mobile data is off. Loop carries on when your phone uses Wi-Fi.',
+    );
+    const used = rest('allowance_used', { mobileUsed: 5e9 });
+    expect(used).toBe(
+      "This month's Wi-Fi allowance is used up. Loop carries on from your renewal day, or when you raise it in settings.",
+    );
+  });
+
+  it('knows that science stops before everything is used up', () => {
+    const science = (mobileUsed: number) => rest('allowance_used', { cause: 'science', wifiUsed: 49.8e9, mobileUsed });
+    expect(science(0)).toMatch(/^Too little of the Wi-Fi allowance is left for a speed test\./);
+    expect(science(4.65e9)).toMatch(/uses mobile data/);
+    // 340 MB are not enough for a whole test either.
+    expect(science(4.66e9)).not.toMatch(/uses mobile data/);
+    expect(rest('allowance_used', { cause: 'relay', mobileUsed: 4.66e9 })).toMatch(/uses mobile data/);
   });
 
   it('counts the people it helps', () => {
-    expect(describeGive(ON).title).toBe('2 people are getting through');
-    expect(describeGive({ ...ON, helpingNow: 1 }).title).toBe('1 person is getting through');
-    expect(describeGive({ ...ON, cause: 'library', helpingNow: 1 }).title).toBe('Sharing with 1 person');
-    expect(describeGive(ON).detail).toBe('Giving over Wi-Fi');
-    expect(describeGive({ ...ON, network: 'mobile' }).detail).toBe('Giving over mobile data');
+    expect(describeGive(ON, DEFAULT_CHOICES).title).toBe('2 people are getting through');
+    expect(describeGive({ ...ON, helpingNow: 1 }, DEFAULT_CHOICES).title).toBe('1 person is getting through');
+    expect(describeGive({ ...ON, cause: 'library', helpingNow: 1 }, DEFAULT_CHOICES).title).toBe('Sharing with 1 person');
+    expect(describeGive(ON, DEFAULT_CHOICES).detail).toBe('Giving over Wi-Fi');
+    expect(describeGive({ ...ON, network: 'mobile' }, DEFAULT_CHOICES).detail).toBe('Giving over mobile data');
   });
 
   it.each(CAUSES)('%s makes waiting sound normal', (cause) => {
-    const { title, detail } = describeGive({ ...ON, cause, phase: 'ready', helpingNow: 0 });
+    const { title, detail } = describeGive({ ...ON, cause, phase: 'ready', helpingNow: 0 }, DEFAULT_CHOICES);
     expect(title).toBe('Ready to help');
     expect(detail).not.toMatch(/error|fail|wrong|cannot|could not/i);
     // One line on a small phone, like the text while giving. Loop changes between the two all day long.
@@ -104,13 +162,16 @@ describe('what Loop is doing', () => {
 
   it('says when the next speed test is', () => {
     const nextTestAt = new Date(2026, 11, 25, 14, 30).getTime();
-    expect(describeGive({ ...ON, cause: 'science', phase: 'ready', nextTestAt }).detail).toMatch(/30/);
+    expect(describeGive({ ...ON, cause: 'science', phase: 'ready', nextTestAt }, DEFAULT_CHOICES).detail).toMatch(/30/);
   });
 
   it('puts the reason under a sleeping Loop', () => {
     const resting: GiveStatus = { ...ON, phase: 'resting', reason: 'vpn' };
-    expect(describeGive(resting)).toEqual({ title: 'Loop is asleep', detail: describeRest('vpn') });
-    expect(describeGive({ ...resting, reason: null }).detail).toMatch(/carries on/);
+    expect(describeGive(resting, DEFAULT_CHOICES)).toEqual({
+      title: 'Loop is asleep',
+      detail: 'Your VPN is on. Turn it off to carry on.',
+    });
+    expect(describeGive({ ...resting, reason: null }, DEFAULT_CHOICES).detail).toMatch(/carries on/);
   });
 
   it('has a headline for the roof', () => {

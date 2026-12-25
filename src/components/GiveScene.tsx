@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { NetworkKind } from '../../modules/burn-engine';
 import type { Cause, GivePhase } from '../../modules/burn-engine/give';
@@ -6,7 +6,7 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { BookwormScene } from './outfits/BookwormScene';
 import { LifeguardScene } from './outfits/LifeguardScene';
 import { ProfessorScene } from './outfits/ProfessorScene';
-import { fitStage } from './outfits/scenery';
+import { fitStage, type Frame } from './outfits/scenery';
 
 const SCENES = {
   relay: { Scene: LifeguardScene, backdrop: '#D6EEFB' },
@@ -22,28 +22,26 @@ type Props = { cause: Cause; phase: GivePhase; network: NetworkKind; onPoke?: ()
  */
 export const GiveScene = memo(function GiveScene({ cause, phase, network, onPoke }: Props) {
   const still = useReducedMotion();
-  // The usual size of a room, until the real one is known.
-  const [room, setRoom] = useState({ width: 390, height: 400 });
-  const frame = useMemo(() => fitStage(room.width, room.height), [room]);
+  /** Null until the size of the room is known. Only its colour shows until then, so that nothing jumps into place. */
+  const [frame, setFrame] = useState<Frame | null>(null);
   const { Scene, backdrop } = SCENES[cause];
 
   function measure({ nativeEvent: { layout } }: LayoutChangeEvent) {
-    if (layout.width === 0 || layout.height === 0) return;
-    setRoom((last) =>
-      last.width === layout.width && last.height === layout.height ? last : { width: layout.width, height: layout.height },
-    );
+    if (layout.width > 0 && layout.height > 0) setFrame(fitStage(layout.width, layout.height));
   }
 
   return (
     <View style={[styles.room, { backgroundColor: backdrop }]} onLayout={measure} testID={`scene-${cause}`}>
-      <Scene
-        frame={frame}
-        phase={phase}
-        network={network}
-        onPoke={onPoke}
-        busy={phase === 'giving' && !still}
-        calm={phase !== 'resting' && !still}
-      />
+      {frame && (
+        <Scene
+          frame={frame}
+          phase={phase}
+          network={network}
+          onPoke={onPoke}
+          busy={phase === 'giving' && !still}
+          calm={phase !== 'resting' && !still}
+        />
+      )}
     </View>
   );
 });

@@ -55,10 +55,11 @@ export function Block({ color, round = 0, moving, ...box }: Box & { color: strin
 }
 
 /** A drawing on its own small canvas, whose top left corner is at 0, 0. */
-export function Drawing({ moving, children, ...box }: Box & { moving?: Moving; children: ReactNode }) {
+export function Drawing({ moving, testID, children, ...box }: Box & { moving?: Moving; testID?: string; children: ReactNode }) {
   return (
-    <Animated.View style={[place(box), moving as object]} pointerEvents="none">
-      <Svg width="100%" height="100%" viewBox={`0 0 ${box.width} ${box.height}`}>
+    <Animated.View style={[place(box), moving as object]} pointerEvents="none" testID={testID}>
+      {/* The phone rounds the box to whole pixels. Fitted into that, waves would no longer be as long as they move. */}
+      <Svg width="100%" height="100%" viewBox={`0 0 ${box.width} ${box.height}`} preserveAspectRatio="none">
         {children}
       </Svg>
     </Animated.View>

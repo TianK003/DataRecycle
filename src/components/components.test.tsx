@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
 import type { NetworkKind } from '../../modules/burn-engine';
 import type { Cause, GivePhase } from '../../modules/burn-engine/give';
 import { Confetti, makeVolley } from './Confetti';
@@ -177,6 +177,16 @@ const SCENES = CAUSES.flatMap((cause) =>
   PHASES.flatMap((phase) => NETWORKS.map((network) => [cause, phase, network] as const)),
 );
 
+const layOut = (cause: Cause, width: number, height: number) =>
+  fireEvent(screen.getByTestId(`scene-${cause}`), 'layout', { nativeEvent: { layout: { width, height } } });
+
+/** Renders a scene and gives it a size, as the phone would. */
+async function showScene(cause: Cause, phase: GivePhase, network: NetworkKind = 'mobile', onPoke?: () => void) {
+  const view = await render(<GiveScene cause={cause} phase={phase} network={network} onPoke={onPoke} />);
+  await layOut(cause, 390, 400);
+  return view;
+}
+
 /** Loops that were started and not stopped again. */
 function countRunning() {
   const start = jest.fn();
@@ -187,8 +197,7 @@ function countRunning() {
 
 it.each(SCENES)('shows the %s scene while %s on %s, and Loop can be poked', async (cause, phase, network) => {
   const onPoke = jest.fn();
-  await render(<GiveScene cause={cause} phase={phase} network={network} onPoke={onPoke} />);
-  expect(screen.getByTestId(`scene-${cause}`)).toBeTruthy();
+  await showScene(cause, phase, network, onPoke);
   await fireEvent.press(screen.getByRole('button', { name: `${NAMES[cause]} ${DOING[phase]}` }));
   expect(onPoke).toHaveBeenCalledTimes(1);
 });
@@ -203,7 +212,7 @@ it('names the outfit in every mood, and only then', async () => {
 it.each(SCENES)('keeps the %s scene still while %s on %s when animations are turned off', async (cause, phase, network) => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   const running = countRunning();
-  await render(<GiveScene cause={cause} phase={phase} network={network} />);
+  await showScene(cause, phase, network);
   expect(running()).toBe(0);
   expect(screen.queryByTestId('snores')).toBeNull();
 });
@@ -214,7 +223,7 @@ it.each(CAUSES)('moves most while giving in the %s scene, and only Loop breathes
   const sleeping = running();
   const count = async (phase: GivePhase) => {
     const before = running();
-    await render(<GiveScene cause={cause} phase={phase} network="wifi" />);
+    await showScene(cause, phase);
     return running() - before;
   };
   expect(await count('resting')).toBe(sleeping);
@@ -224,13 +233,34 @@ it.each(CAUSES)('moves most while giving in the %s scene, and only Loop breathes
 it.each(CAUSES)('does not restart the %s scene when nothing new or a new size comes in', async (cause) => {
   const onPoke = jest.fn();
   const loop = jest.spyOn(Animated, 'loop');
-  const scene = <GiveScene cause={cause} phase="giving" network="mobile" onPoke={onPoke} />;
-  const { rerender } = await render(scene);
+  const { rerender } = await showScene(cause, 'giving', 'mobile', onPoke);
   const started = loop.mock.calls.length;
   await rerender(<GiveScene cause={cause} phase="giving" network="mobile" onPoke={onPoke} />);
-  await fireEvent(screen.getByTestId(`scene-${cause}`), 'layout', { nativeEvent: { layout: { width: 320, height: 330 } } });
+  await layOut(cause, 320, 330);
   expect(started).toBeGreaterThan(0);
   expect(loop).toHaveBeenCalledTimes(started);
+});
+
+it('draws a scene only once it knows its size', async () => {
+  await render(<GiveScene cause="relay" phase="ready" network="mobile" />);
+  expect(screen.queryByRole('button')).toBeNull();
+  await layOut('relay', 390, 400);
+  expect(screen.getByRole('button')).toBeTruthy();
+});
+
+it('puts fresh books on the shelf when nobody asks for them any more', async () => {
+  // Android keeps the last animated place and opacity of a view, even when the view is no longer animated.
+  const books = () => screen.getAllByTestId('book', { includeHiddenElements: true });
+  const { rerender } = await showScene('library', 'giving');
+  const flying = books();
+  await rerender(<GiveScene cause="library" phase="ready" network="mobile" />);
+  const lying = books();
+  expect(lying).toHaveLength(flying.length);
+  for (const book of lying) {
+    expect(flying.includes(book)).toBe(false);
+    expect(StyleSheet.flatten(book.props.style)).not.toHaveProperty('transform');
+    expect(StyleSheet.flatten(book.props.style)).not.toHaveProperty('opacity');
+  }
 });
 
 it.each([

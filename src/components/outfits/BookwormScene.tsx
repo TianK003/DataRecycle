@@ -27,9 +27,12 @@ export function BookwormScene(props: SceneProps) {
       <Block frame={frame} x={56} y={-8} width={236} height={236} round={118} color="#FFECE6" />
       {BOOKS.map(({ color, x, y, turn, shelf }, i) => {
         const ahead = i / BOOKS.length;
+        // The keys differ, so that a book on the shelf is a new view: Android keeps the last animated place and opacity of
+        // a view, even once it is no longer animated.
         return props.phase === 'giving' ? (
           <Drawing
-            key={color}
+            key={`flying ${color}`}
+            testID="book"
             frame={frame}
             x={FROM.x}
             y={FROM.y}
@@ -48,7 +51,7 @@ export function BookwormScene(props: SceneProps) {
             <Book color={color} />
           </Drawing>
         ) : (
-          <Drawing key={color} frame={frame} x={shelf[0]} y={shelf[1]} width={44} height={30}>
+          <Drawing key={`lying ${color}`} testID="book" frame={frame} x={shelf[0]} y={shelf[1]} width={44} height={30}>
             <Book color={color} />
           </Drawing>
         );

@@ -31,7 +31,7 @@ class GiveService : Service() {
     thread(name = "give-service") {
       val output = Output(status)
       try {
-        GiveController.serve(applicationContext, isAlive = { !isDestroyed }, onStatus = output::show)
+        GiveController.serve(applicationContext, { !isDestroyed }, output::show, output::stayAwake)
       } finally {
         output.close()
         // Does nothing when Give mode was started again in the meantime. Ending the service removes the notification.
@@ -53,13 +53,11 @@ class GiveService : Service() {
     private val pace = NotificationPace(status, GiveNotification::scene)
     private var shown = GiveNotification.content(this@GiveService, status)
 
-    /** Only while somebody is being helped. Otherwise the phone may sleep, and incoming data wakes it. */
     private val wakeLock = getSystemService(PowerManager::class.java)!!
       .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DataRecycle:give")
       .apply { setReferenceCounted(false) }
 
     fun show(status: GiveStatus) {
-      if (status.helpingNow > 0) wakeLock.acquire() else wakeLock.release()
       // This goes on for weeks, so nothing is posted unless it says something new.
       val content = GiveNotification.content(this@GiveService, status)
       if (content == shown || !pace.isDue(status)) return
@@ -67,10 +65,15 @@ class GiveService : Service() {
       notifications.notify(GiveNotification.ID, GiveNotification.build(this@GiveService, status))
     }
 
+    /** The session renews this every few seconds. The time limit lets the phone sleep again if a cause hangs. */
+    fun stayAwake(stay: Boolean) = if (stay) wakeLock.acquire(AWAKE_MILLIS) else wakeLock.release()
+
     fun close() = wakeLock.release()
   }
 
   companion object {
+    private const val AWAKE_MILLIS = 60_000L
+
     fun start(context: Context) {
       context.startForegroundService(Intent(context, GiveService::class.java))
     }

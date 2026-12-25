@@ -69,8 +69,12 @@ class GiveDevice(private val context: Context) : Closeable {
 
   private val receiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
-        val new = describe(intent)
+      if (intent.action != ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED) {
+        val new = when (intent.action) {
+          Intent.ACTION_POWER_CONNECTED -> battery.copy(charging = true)
+          Intent.ACTION_POWER_DISCONNECTED -> battery.copy(charging = false)
+          else -> describe(intent)
+        }
         if (new == battery) return
         battery = new
       }
@@ -99,13 +103,19 @@ class GiveDevice(private val context: Context) : Closeable {
     )
   }
 
-  /** Calls back from now on until [close], from any thread. Heat is the only thing that has to be asked for. */
+  /**
+   * Calls back from now on until [close], from any thread. Heat is the only thing that has to be asked for. Do not call
+   * [state] from within a callback, because Android's other answers about networks can be out of date there.
+   */
   fun watch(onChange: () -> Unit, onOtherNetwork: () -> Unit) {
     this.onChange = onChange
     this.onOtherNetwork = onOtherNetwork
     watching = true
     connectivity.registerDefaultNetworkCallback(networkCallback)
     val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+    // Unlike the battery level, these two also reach an app that is not active. A phone kept awake depends on them.
+    filter.addAction(Intent.ACTION_POWER_CONNECTED)
+    filter.addAction(Intent.ACTION_POWER_DISCONNECTED)
     filter.addAction(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
     context.registerReceiver(receiver, filter)
   }

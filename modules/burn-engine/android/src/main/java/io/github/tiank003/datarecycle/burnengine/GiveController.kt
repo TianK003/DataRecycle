@@ -129,12 +129,14 @@ object GiveController {
   }
 
   /** Gives on the calling thread until the user stops it, picks science, or the service is gone. Called by [GiveService]. */
-  fun serve(context: Context, isAlive: () -> Boolean, onStatus: (GiveStatus) -> Unit) = synchronized(runLock) {
+  fun serve(
+    context: Context, isAlive: () -> Boolean, onStatus: (GiveStatus) -> Unit, stayAwake: (Boolean) -> Unit,
+  ) = synchronized(runLock) {
     fun pick(store: GiveStore) =
       store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.needsUser }
     while (true) {
       try {
-        if (!runSession(context, onStatus) { store -> pick(store).also { serving = it != null } }) break
+        if (!runSession(context, onStatus, stayAwake) { store -> pick(store).also { serving = it != null } }) break
       } catch (e: Exception) {
         Log.e("GiveEngine", "Giving crashed", e)
         // Not again at once, in case the same thing happens again.
@@ -226,13 +228,13 @@ object GiveController {
 
   /** Runs one session with the options that [pick] returns. False when it returns none. */
   private fun runSession(
-    context: Context, onStatus: (GiveStatus) -> Unit, onSession: (GiveSession) -> Unit = {},
-    pick: (GiveStore) -> GiveOptions?,
+    context: Context, onStatus: (GiveStatus) -> Unit, stayAwake: (Boolean) -> Unit = {},
+    onSession: (GiveSession) -> Unit = {}, pick: (GiveStore) -> GiveOptions?,
   ): Boolean = GiveDevice(context).use { device ->
     // In one step, so that a start or stop either comes before the options are read or finds the session to end.
     val current = synchronized(this) {
       val options = pick(GiveStore(context)) ?: return false
-      newSession(context, options, device, onStatus).also { session = it }
+      newSession(context, options, device, onStatus, stayAwake).also { session = it }
     }
     onSession(current)
     try {
@@ -250,6 +252,7 @@ object GiveController {
 
   private fun newSession(
     context: Context, options: GiveOptions, device: GiveDevice, onStatus: (GiveStatus) -> Unit,
+    stayAwake: (Boolean) -> Unit,
   ): GiveSession {
     val store = GiveStore(context)
     val ledger = store.ledger(options.renewalDay)
@@ -278,6 +281,7 @@ object GiveController {
       mayStartAt = if (relay) relayMayStartAt else 0,
       // Science brings no native code, and Android may well end the app right after a test.
       guard = if (oneTest) null else store.startGuard,
+      stayAwake = stayAwake,
     )
     return new
   }

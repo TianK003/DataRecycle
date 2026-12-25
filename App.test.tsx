@@ -7,6 +7,7 @@ import {
   Linking,
   PermissionsAndroid,
   Platform,
+  processColor,
 } from 'react-native';
 import App from './App';
 import BurnEngine, { type BurnStatus } from './modules/burn-engine';
@@ -17,6 +18,7 @@ import GiveEngine, {
   type RestReason,
 } from './modules/burn-engine/give';
 import { describeRest } from './src/domain/causes';
+import { accents } from './src/theme';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 
@@ -651,7 +653,7 @@ it('asks for agreement and allowances before a new cause', async () => {
   await choose('Mobile data a month', 'Off');
   await choose('Wi-Fi a month', '20 GB');
   await choose('Library shelf', '10 GB');
-  await press('Renewal day: 1');
+  await press('Renewal day: Day 1');
   await pick('15');
   expect(giver.agree).not.toHaveBeenCalled();
   await press('Agree and start');
@@ -875,6 +877,33 @@ it('tells the engine about new settings once, when they are done', async () => {
   await pressBack();
   expect(giver.start).toHaveBeenCalledTimes(1);
   expect(giver.start).toHaveBeenCalledWith({ ...OPTIONS, mobileBytes: 1e9, onlyCharging: true });
+});
+
+it('keeps the old settings when the engine refuses new ones, so that they can be tried again', async () => {
+  giver.getOptions.mockReturnValue(OPTIONS);
+  giver.getStatus.mockReturnValue(GIVING);
+  giver.start.mockImplementation(() => {
+    throw new Error('refused');
+  });
+  await render(<App />);
+  await press('Settings');
+  await choose('Mobile data a month', '1 GB');
+  await press('Done');
+  expect(screen.getByText('Loop could not start. Try again.')).toBeTruthy();
+  await press('Settings');
+  expect(row('Mobile data a month').getByRole('radio', { name: '5 GB' })).toBeChecked();
+});
+
+it.each([
+  ['wifi', 'wifi'],
+  ['mobile', 'mobile'],
+  [null, 'mobile'],
+] as const)('gives Loop the colour of the network in use: %s', async (network, look) => {
+  giver.getStatus.mockReturnValue({ ...GIVE_OFF, network });
+  await render(<App />);
+  const page = JSON.stringify(screen.toJSON());
+  const isPainted = (kind: 'mobile' | 'wifi') => page.includes(String(processColor(accents[kind].dark)));
+  expect([isPainted('mobile'), isPainted('wifi')]).toEqual([look === 'mobile', look === 'wifi']);
 });
 
 it('deletes the library files after a question', async () => {

@@ -93,10 +93,13 @@ export function useGive() {
   /** While Loop gives, this starts the cause anew, so call it once for all changes. */
   function changeChoices(next: Choices) {
     if (sameChoices(next, choices)) return;
-    setChoices(next);
+    const { phase, reason, cause } = status;
     // After a phone restart nothing is given until the user says so.
-    const cause = status.reason === 'restarted' ? null : status.cause;
-    if (status.phase !== 'off' && cause) void launch(() => GiveEngine.start({ ...next, cause }));
+    if (phase === 'off' || reason === 'restarted' || !cause) return setChoices(next);
+    void launch(() => {
+      GiveEngine.start({ ...next, cause });
+      setChoices(next);
+    });
   }
 
   return {

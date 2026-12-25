@@ -11,6 +11,7 @@ import {
 import { BYTES_PER_GB, gbToBytes } from '../domain/units';
 import { colors } from '../theme';
 import { ChoiceRow } from './Controls';
+import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
 type Props = { value: Choices; onChange: (choices: Choices) => void };
@@ -74,12 +75,13 @@ function RenewalDay({ day, onChange }: { day: number; onChange: (day: number) =>
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Renewal day: ${day}`}
+        accessibilityLabel={`Renewal day: Day ${day}`}
         accessibilityHint="Lets you pick another day"
         onPress={() => setOpen(true)}
         style={styles.day}
       >
         <Text style={styles.dayText}>Day {day}</Text>
+        <Icon name="next" size={18} />
       </Pressable>
       {open && (
         <Sheet title="On which day does your data renew?" onClose={() => setOpen(false)}>
@@ -112,13 +114,16 @@ const styles = StyleSheet.create({
   hint: { fontSize: 14, color: colors.muted },
   warning: { marginTop: 12, fontSize: 16, fontWeight: '600', color: '#B3261E' },
   day: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     minHeight: 48,
-    paddingHorizontal: 20,
+    paddingLeft: 20,
+    paddingRight: 14,
     borderRadius: 24,
     borderWidth: 2,
     borderColor: colors.track,
     backgroundColor: colors.card,
-    justifyContent: 'center',
   },
   dayText: { fontSize: 16, fontWeight: '600', color: colors.ink },
   days: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },

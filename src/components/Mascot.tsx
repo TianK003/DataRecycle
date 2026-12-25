@@ -2,6 +2,7 @@ import { memo, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import type { NetworkKind } from '../../modules/burn-engine';
+import type { Cause } from '../../modules/burn-engine/give';
 import { useMoves, type Motion, type Move } from '../hooks/useMoves';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { accents, colors } from '../theme';
@@ -55,6 +56,8 @@ type Props = {
   fullness?: number;
   /** Sets Loop's colour and what grows out of the head. */
   network?: NetworkKind;
+  /** What Loop wears while giving. */
+  outfit?: Cause;
 };
 
 /**

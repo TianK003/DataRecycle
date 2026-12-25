@@ -22,7 +22,7 @@ One cause is active at a time. The daily figures are estimates.
 |---|---|---|---|
 | Project | Snowflake (Tor) | M-Lab ndt7 speed tests | Kiwix files over BitTorrent |
 | Helps | People in censored countries reach Tor | Researchers study internet quality | People get offline Wikipedia and medical guides |
-| Data a day | 0.7 GB, less on mobile | 0.3 GB at 50 Mbps, over 1 GB on very fast lines | 0.05-0.5 GB |
+| Data a day | 0.7 GB, less on mobile | 0.5 GB at 60 Mbps, several GB on very fast lines | 0.05-0.5 GB |
 | Built with | Own small library around Snowflake's BSD-3 code | Own Kotlin client on OkHttp (Apache-2.0) | jlibtorrent (MIT) |
 | Runs as | Foreground service | Scheduled job, without a permanent notification | Foreground service |
 | The agreement says | Tor's matching server, the person helped and the internet provider see the IP address. Websites do not | The IP address and results are published | The IP address and the shared files are public. Some carriers ban BitTorrent, even for legal files |
@@ -32,26 +32,36 @@ One cause is active at a time. The daily figures are estimates.
 - **Relay:** off when the SIM or network country is IR, AF, CN, RU, BY, TM or MM, with a warning in HK. One person at a time
   on mobile data, five on Wi-Fi. At least 30 seconds between two runs, because Snowflake can crash when restarted quickly.
 - **Science:** at most 4 tests in any 24 hours, after random exponential waits averaging 6 hours, between 36 minutes and 15
-  hours. A test starts only with at least 300 MB of allowance left and stops when the allowance is used up. No device ID is
-  sent. **No badges, streaks or rewards**, because M-Lab bans incentives.
+  hours. That is about 3 a day. A test that is due while Loop rests is skipped, and a new wait is drawn. A test is never cut
+  short to save data, because M-Lab would store a wrong speed. Instead it starts only with 350 MB of allowance left, and
+  the upload half runs only when 13 seconds at the measured speed fit into the rest. Nothing about the device, plan or signal
+  is sent. **No badges, streaks or rewards**, because M-Lab bans incentives. The agreement links to our privacy policy and
+  M-Lab's, says that the IP address, time and results are public forever, and asks for an age of 16 or more.
 - **Library:** only files on a list in the app. They are downloaded on Wi-Fi only, from other people and never from Kiwix's
   own servers, then shared on both networks. The shelf holds 1, 2, 5 or 10 GB. A file stays for at least 30 days, so that the
   phone gives back more than it took. The user sees that ratio and can delete the files.
 
 ## What the user sees
 
-1. A **Burn / Give** switch on the home screen. Burn mode looks and works as before.
-2. **Cause picker:** three cards with Loop in its outfit, what the cause does and the expected data a day.
-3. **Agreement**, once per cause before the first start: what happens, who sees the IP address, the risks and the allowances.
-4. **Allowances:** mobile data and Wi-Fi each have their own per month, "Off" included, and there is one renewal day. They are
+The user picked these from animated drafts on 2026-12-25: **Loop's house** as the home screen, and Loop as a **lifeguard**
+(relay), a **professor** (science) and a **bookworm** (library).
+
+1. **The house** is the home screen. Every cause is a room with Loop in its outfit, what the cause does and the expected data
+   a day. Burn is the ground floor. Loop has the colour of the network that the phone is using. Buttons on the roof lead to
+   Statistics and to Give's settings.
+2. **Agreement**, once per cause before the first start: what happens, who sees the IP address, the risks and the allowances.
+3. **Allowances:** mobile data and Wi-Fi each have their own per month, "Off" included, and there is one renewal day. They are
    prefilled with 5 GB and 50 GB.
-5. **Giving:** Loop at work in its outfit, "Ready to help" when nobody needs help, or asleep with the reason. Quiet hours must
-   not look broken.
+4. **On duty:** the room of the active cause opens and fills most of the house, with its animated scene, what is happening, the
+   month's use and **Stop giving**. Loop is at work, "Ready to help" when nobody needs help, or asleep with the reason. Quiet
+   hours must not look broken. The other rooms shrink to one line each, and tapping one leads to that cause.
+5. **The Burn floor** opens today's Burn screen, unchanged, with its own Mobile data / Wi-Fi switch and settings, plus a way back
+   to the house. The app opens on that screen when there is a Burn run, finished or not, and on the house otherwise.
 6. **Statistics:** data given per network, people helped, tests done and the library's ratio, apart from Burn's.
 7. **Notification:** Loop in its outfit and a Stop button, for the relay and the library. Science shows one only during a test.
 
-The user picks the outfits and layouts from animated drafts: lifeguard, lighthouse keeper or secret agent for the relay,
-lab-coat scientist, professor or astronaut for science, librarian, postman or bookworm for the library.
+Rejected drafts: lighthouse keeper, secret agent, scientist, astronaut, librarian, postman, a Burn / Give switch on top, and
+tabs at the bottom.
 
 ## When Loop rests
 
@@ -74,7 +84,8 @@ Burn run or speed test is active; the relay is in a country where it is off; the
 that needs no Android goes into `core/give/` and is tested on a normal JVM.
 
 - **Never at the same time as Burn.** Burn counts all of the app's traffic, so Give traffic would end a run early and inflate
-  its statistics. Burn runs and speed tests stop Give and wait for that before they start counting.
+  its statistics. Burn runs and speed tests stop Give and wait for that before they start counting. A running science test
+  may finish first, which takes up to 30 seconds.
 - **Service type `specialUse`.** It has no time limit, and `dataSync` is capped at 6 hours a day on Android 15+.
 - **Passive network callback.** `requestNetwork` would keep mobile data awake for days. Every change of network stops the
   cause, checks the rules and starts it again.

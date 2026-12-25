@@ -8,8 +8,9 @@ import io.github.tiank003.datarecycle.burnengine.core.give.GiveCause
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveOptions
 
 object GiveCauses {
+  /** [bytesLeft] tells how much of this month's allowance is left for a network. */
   @Suppress("UNUSED_PARAMETER")
-  fun create(context: Context, options: GiveOptions): GiveCause = when (options.cause) {
+  fun create(context: Context, options: GiveOptions, bytesLeft: (NetworkKind) -> Long): GiveCause = when (options.cause) {
     Cause.RELAY -> NotBuiltYet
 
     Cause.SCIENCE -> NotBuiltYet

@@ -86,6 +86,12 @@ data class GiveStats(
 
 /** Moves data for one cause. Used once: start, then stop. The session makes a new one each time. */
 interface GiveCause {
+  /**
+   * False for work that is worthless or harmful when cut short, and that ends by itself within half a minute. It then
+   * finishes even when the allowance runs out or a Burn run waits, and only the user, a lost network or Android cut it.
+   */
+  val canBeCut: Boolean get() = true
+
   fun start(network: NetworkKind, listener: CauseListener)
 
   /** Returns once no more data moves. */

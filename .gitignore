@@ -26,3 +26,6 @@ filler.bin
 *.keystore
 
 .DS_Store
+
+# Built by editors in the engine test project
+modules/burn-engine/core-tests/bin/

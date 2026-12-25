@@ -24,7 +24,9 @@ emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local bui
 - v1 is **Burn mode**: use up to 100 GB as fast as the user allows, from a source they host. For the user and friends, installed directly from GitHub.
 - A run uses the network picked on the home screen and never the other one. Roaming and metered Wi-Fi, such as phone hotspots, are refused. Every new run is confirmed first.
 - A phone restart clears the unfinished run and all settings except the source link. Statistics stay.
-- **Give mode** comes after v1: spend data slowly on a good cause. Keep the engine's `TrafficSource` interface suitable for it.
+- **Give mode** is 0.2.0: spend data slowly on one cause at a time, within monthly allowances for mobile data and Wi-Fi. Only
+  over the network the phone is using. After a phone restart it waits for the user. Spec:
+  `docs/superpowers/specs/2026-12-25-give-mode-design.md`.
 - The licence is PolyForm Noncommercial 1.0.0: commercial use needs the user's permission. F-Droid will not accept it, so the user must decide on a free licence before publishing there. Do not change it without asking.
 - Then publish on F-Droid as open source. iOS is not planned.
 
@@ -55,8 +57,11 @@ The engine keeps the statistics, so they stay right while the app is closed. Loo
 
 For Give mode:
 
-- A volunteer relay carries very roughly 1-2 GB a day, so it cannot use up large targets quickly.
-- `com.netzarchitekten:IPtProxy` runs a Snowflake proxy. An app can include only one gomobile library, and only one `SnowflakeProxy` instance.
+- A volunteer relay carries roughly 0.7 GB a day, less on mobile data. This is worked out from Tor's figures, not measured.
+- `com.netzarchitekten:IPtProxy` contains GPL-3 code, which conflicts with the app's licence. The relay uses Snowflake's own
+  BSD-3 proxy library instead. An app can include only one gomobile library.
+- `bindProcessToNetwork` does not affect Go code, because Go does not open its connections through Android's C library.
+- Burn and Give never run at the same time: Burn counts all of the app's traffic.
 - M-Lab speed tests: at most 4 automated tests a day at random times, with informed consent, because the user's IP address is published. Offering incentives is banned.
 - Google Play allows proxying only as an app's main purpose.
 - Never use charities, research archives or public speed-test servers as filler. It costs them bandwidth.

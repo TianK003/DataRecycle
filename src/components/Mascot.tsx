@@ -212,7 +212,8 @@ const Art = ({ children }: { children: ReactNode }) => (
   </Svg>
 );
 
-const { x, y, width, height } = OUTFIT_BOX;
+const OUTFIT_VIEW = `${OUTFIT_BOX.x} ${OUTFIT_BOX.y} ${OUTFIT_BOX.width} ${OUTFIT_BOX.height}`;
+
 /** One layer of an outfit. Lies over Loop's grid, but is larger, because outfits stick out. */
 const Clothes = memo(function Clothes({ shapes }: { shapes: string }) {
   return (
@@ -220,7 +221,7 @@ const Clothes = memo(function Clothes({ shapes }: { shapes: string }) {
       <SvgXml
         width="100%"
         height="100%"
-        xml={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}">${shapes}</svg>`}
+        xml={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${OUTFIT_VIEW}">${shapes}</svg>`}
       />
     </View>
   );
@@ -327,12 +328,13 @@ function Tear({ size }: { size: number }) {
   );
 }
 
+/** Loop's grid is 200 wide and high, so half of a length on it is the percentage. */
 const styles = StyleSheet.create({
   clothes: {
     position: 'absolute',
-    left: `${x / 2}%`,
-    top: `${y / 2}%`,
-    width: `${width / 2}%`,
-    height: `${height / 2}%`,
+    left: `${OUTFIT_BOX.x / 2}%`,
+    top: `${OUTFIT_BOX.y / 2}%`,
+    width: `${OUTFIT_BOX.width / 2}%`,
+    height: `${OUTFIT_BOX.height / 2}%`,
   },
 });

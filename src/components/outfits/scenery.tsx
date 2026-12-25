@@ -102,14 +102,11 @@ export function shiftStops(stops: Stops, ahead: number) {
 export const follow = (motion: Motion, stops: Stops, ahead: number): Motion => motion.interpolate(shiftStops(stops, ahead));
 
 /** A book lying on its back cover, 44 by 30. */
-export function Book({ color }: { color: string }) {
-  const white = color === '#FFFFFF';
-  return (
-    <>
-      <Path d="M2 2 H38 Q42 2 42 6 V28 H2 Z" fill={color} />
-      <Path d="M2 22 H42 V29 H5 Q2 29 2 26 Z" fill={white ? colors.track : '#FFFFFF'} />
-      <Rect x="1" y="2" width="5" height="26" fill={colors.ink} opacity={0.25} />
-      <Path d="M14 11 H31" stroke={white ? colors.coral : '#FFFFFF'} strokeWidth="4" strokeLinecap="round" />
-    </>
-  );
-}
+export const Book = ({ color }: { color: string }) => (
+  <>
+    <Path d="M2 2 H38 Q42 2 42 6 V28 H2 Z" fill={color} />
+    <Path d="M2 22 H42 V29 H5 Q2 29 2 26 Z" fill="#FFFFFF" />
+    <Rect x="1" y="2" width="5" height="26" fill={colors.ink} opacity={0.25} />
+    <Path d="M14 11 H31" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
+  </>
+);

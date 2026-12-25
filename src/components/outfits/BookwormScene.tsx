@@ -66,7 +66,7 @@ function Pile({ flip = false, color, ...place }: Pick<SceneProps, 'frame'> & { x
   return (
     <Drawing {...place} width={254} height={27}>
       <Rect width={254} height={27} rx={5} fill={color} />
-      <Rect x={flip ? 0 : 10} y={5.500} width={244} height={16} fill="#FFFFFF" />
+      <Rect x={flip ? 0 : 10} y={5.5} width={244} height={16} fill="#FFFFFF" />
     </Drawing>
   );
 }

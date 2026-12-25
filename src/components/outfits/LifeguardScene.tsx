@@ -100,7 +100,7 @@ const Bottle = () => (
       strokeLinejoin="round"
     />
     <Path d="M14 18 L43 14 L45 28 L16 32 Z" fill="#FFFFFF" />
-    <Path d="M20 26 L36 23.500" stroke={colors.coral} strokeWidth="3.500" strokeLinecap="round" />
+    <Path d="M20 26 L36 23.5" stroke={colors.coral} strokeWidth="3.5" strokeLinecap="round" />
     <Rect x="72" y="9" width="9" height="13" rx="2" fill="#9A6B4B" transform="rotate(-8 76 15)" />
   </>
 );
@@ -119,7 +119,7 @@ function Wall({ frame }: { frame: Frame }) {
   return (
     <Drawing frame={frame} x={frame.left} y={top} width={WALL_WIDTH} height={height}>
       <Path d={`M0 0 H14 V8 H24 V0 H38 V8 H48 V0 H62 V${height} H0 Z`} fill="#8792AC" />
-      <Path d={joints} stroke="#6E7995" strokeWidth="2.500" />
+      <Path d={joints} stroke="#6E7995" strokeWidth="2.5" />
       {/* The gate that the bottles come out of. */}
       <Circle cx={42} cy={132} r={20} fill="#4B5678" />
       <Rect x={22} y={132} width={40} height={height - 132} fill="#4B5678" />

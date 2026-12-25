@@ -50,6 +50,7 @@ class GiveSession(
   private val moves = AtomicInteger()
   private lateinit var state: DeviceState
   private lateinit var place: Place
+  private var wasBurning = false
 
   private val countLock = Any()
   private var counted: Long? = null
@@ -134,12 +135,13 @@ class GiveSession(
       options = it
       ledger.renewOn(it.renewalDay)
     }
-    val place = Place(null, moves.get())
-    val before = if (::state.isInitialized) state else null
+    // Read before the network itself, so that a move in between is noticed at the next look.
+    val move = moves.get()
     state = device().let { if (total == null) it.copy(countsTraffic = false) else it }
-    this.place = place.copy(network = state.network)
+    place = Place(state.network, move)
     // The last bytes of a Burn run may not be in Android's count yet.
-    if (before?.burning == true && !state.burning) mayStartAt = maxOf(mayStartAt, clock() + COUNTER_LAG_MILLIS)
+    if (wasBurning && !state.burning) mayStartAt = maxOf(mayStartAt, clock() + COUNTER_LAG_MILLIS)
+    wasBurning = state.burning
   }
 
   private fun reasonToRest(): RestReason? = restReason(state, options, ledger::used)
@@ -316,7 +318,7 @@ class GiveSession(
     override fun helped(count: Int) {
       if (isOver) return
       onStats {
-        if (options.cause == Cause.SCIENCE) it.copy(testsDone = it.testsDone + count)
+        if (this@GiveSession.cause == Cause.SCIENCE) it.copy(testsDone = it.testsDone + count)
         else it.copy(peopleHelped = it.peopleHelped + count)
       }
     }

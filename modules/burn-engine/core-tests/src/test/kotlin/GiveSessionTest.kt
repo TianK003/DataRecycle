@@ -12,6 +12,7 @@ import io.github.tiank003.datarecycle.burnengine.core.give.GiveSession
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveStats
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveStatus
 import io.github.tiank003.datarecycle.burnengine.core.give.LedgerState
+import io.github.tiank003.datarecycle.burnengine.core.give.OneTestRun
 import io.github.tiank003.datarecycle.burnengine.core.give.RestReason
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
@@ -596,6 +597,36 @@ class GiveSessionTest {
     session.end()
     session.run()
     assertEquals(emptyList(), started)
+  }
+
+  @Test
+  fun `a science test that is stopped before it has a session never starts`() {
+    val test = OneTestRun()
+    test.stop()
+    val session = session(newCause = ::lasting).also(test::attach)
+    session.runUntil(10_000)
+    assertEquals(emptyList(), started)
+  }
+
+  @Test
+  fun `stops a science test that is running`() {
+    val test = OneTestRun()
+    val session = session(newCause = ::lasting).also(test::attach)
+    at(5_000) { test.stop() }
+    session.runUntil(20_000)
+    assertEquals(listOf(5_000L), stopped)
+  }
+
+  @Test
+  fun `a late stop of a science test that is over does not touch the next one`() {
+    val first = OneTestRun()
+    session(newCause = ::lasting).also(first::attach).runUntil(5_000)
+    val begin = now
+    val second = OneTestRun()
+    val session = session(newCause = ::lasting).also(second::attach)
+    at(begin + 1_000) { first.stop() }
+    session.runUntil(begin + 10_000)
+    assertEquals(listOf(5_000L, begin + 10_000), stopped)
   }
 
   /** With real time and threads, to see that a sleep of a minute can be cut short. */

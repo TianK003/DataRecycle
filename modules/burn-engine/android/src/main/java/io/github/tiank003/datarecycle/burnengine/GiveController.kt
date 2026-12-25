@@ -14,6 +14,7 @@ import io.github.tiank003.datarecycle.burnengine.core.give.GivePhase
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveSession
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveStats
 import io.github.tiank003.datarecycle.burnengine.core.give.GiveStatus
+import io.github.tiank003.datarecycle.burnengine.core.give.OneTestRun
 import io.github.tiank003.datarecycle.burnengine.core.give.idleStatus
 import kotlin.concurrent.thread
 
@@ -33,6 +34,9 @@ object GiveController {
   /** The service has a session, or will make a new one when that ends. */
   private var serving = false
   private var relayMayStartAt = 0L
+
+  /** The latest science test, also when it is over. */
+  @Volatile private var latestTest: OneTestRun? = null
 
   @Volatile private var status: GiveStatus? = null
   private var screenDevice: GiveDevice? = null
@@ -57,7 +61,10 @@ object GiveController {
 
   /** Keeps new choices for the next start, without starting anything. */
   @Synchronized
-  fun saveOptions(context: Context, options: GiveOptions) = GiveStore(context).saveOptions(options)
+  fun saveOptions(context: Context, options: GiveOptions) {
+    GiveStore(context).saveOptions(options)
+    publishWithoutSession(context)
+  }
 
   @Synchronized
   fun start(context: Context, options: GiveOptions) {
@@ -124,14 +131,14 @@ object GiveController {
   /** Gives on the calling thread until the user stops it, picks science, or the service is gone. Called by [GiveService]. */
   fun serve(context: Context, isAlive: () -> Boolean, onStatus: (GiveStatus) -> Unit) = synchronized(runLock) {
     fun pick(store: GiveStore) =
-      store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.isRestarted }.also { serving = it != null }
+      store.active?.takeIf { isAlive() && it.cause != Cause.SCIENCE && !store.isRestarted }
     while (true) {
       try {
-        if (!runSession(context, onStatus, ::pick)) break
+        if (!runSession(context, onStatus) { store -> pick(store).also { serving = it != null } }) break
       } catch (e: Exception) {
         Log.e("GiveEngine", "Giving crashed", e)
         // Not again at once, in case the same thing happens again.
-        for (second in 1..60) if (isAlive() && GiveStore(context).active != null) SystemClock.sleep(1_000)
+        for (second in 1..60) if (pick(GiveStore(context)) != null) SystemClock.sleep(1_000)
       }
     }
   }
@@ -149,12 +156,13 @@ object GiveController {
    */
   fun runOneTest(context: Context, onDone: () -> Unit) {
     val app = context.applicationContext
+    val test = OneTestRun().also { latestTest = it }
     fun pick(store: GiveStore) = store.active?.takeIf { it.cause == Cause.SCIENCE }
     thread(name = "give-test") {
       try {
         // Asked before waiting for the lock, which another cause can hold for weeks.
         if (pick(GiveStore(app)) != null) synchronized(runLock) {
-          runSession(app, onStatus = {}) { store ->
+          runSession(app, onStatus = {}, onSession = test::attach) { store ->
             pick(store)?.takeIf { statusWithoutSession(app).phase == GivePhase.READY }
           }
         }
@@ -166,9 +174,9 @@ object GiveController {
     }
   }
 
-  /** Cuts the running science test off, because Android ends its job. */
+  /** Cuts off the science test that was asked for last, because Android ends its job. Harmless when it is over. */
   fun stopTest() {
-    session?.takeIf { it.cause == Cause.SCIENCE }?.end()
+    latestTest?.stop()
   }
 
   /** Plans the next science test, unless Give mode is off or is for another cause by now. */
@@ -215,13 +223,15 @@ object GiveController {
 
   /** Runs one session with the options that [pick] returns. False when it returns none. */
   private fun runSession(
-    context: Context, onStatus: (GiveStatus) -> Unit, pick: (GiveStore) -> GiveOptions?,
+    context: Context, onStatus: (GiveStatus) -> Unit, onSession: (GiveSession) -> Unit = {},
+    pick: (GiveStore) -> GiveOptions?,
   ): Boolean = GiveDevice(context).use { device ->
     // In one step, so that a start or stop either comes before the options are read or finds the session to end.
     val current = synchronized(this) {
       val options = pick(GiveStore(context)) ?: return false
       newSession(context, options, device, onStatus).also { session = it }
     }
+    onSession(current)
     try {
       device.watch(onChange = current::wake, onOtherNetwork = current::networkChanged)
       current.run()

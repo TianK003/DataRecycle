@@ -10,8 +10,6 @@ An Android app that uses up leftover mobile data, or Wi-Fi. Pick an amount, chec
 - Lets you cap the speed or leave a share of your connection free
 - Pauses when the phone is hot (Android 10 or newer) and stops when the battery drops below 15%
 
-Planned next: Give mode, which spends data slowly on a good cause such as relaying traffic for people behind censorship.
-
 ## Install
 
 You need Android 8 or newer, and a source link from the person who told you about the app, or [your own](#you-need-a-source).

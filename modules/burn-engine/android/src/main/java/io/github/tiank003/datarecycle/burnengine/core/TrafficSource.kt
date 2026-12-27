@@ -15,7 +15,7 @@ class SourceRefusedException(val reason: Reason) : Exception(reason.id)
 
 class NoNetworkException : IOException("The chosen network is not available")
 
-/** Something that uses up data. Give mode can add relay sources behind this interface. */
+/** Something that uses up data. */
 fun interface TrafficSource {
   /** Moves one batch of data, calling [onBytes] as it goes, until finished or [shouldStop]. */
   @Throws(IOException::class, SourceRefusedException::class)

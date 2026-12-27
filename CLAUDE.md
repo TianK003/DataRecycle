@@ -24,7 +24,6 @@ emulator in `%LOCALAPPDATA%\Android\Sdk`: set `ANDROID_HOME` to it for local bui
 - v1 is **Burn mode**: use up to 100 GB as fast as the user allows, from a source they host. For the user and friends, installed directly from GitHub.
 - A run uses the network picked on the home screen and never the other one. Roaming and metered Wi-Fi, such as phone hotspots, are refused. Every new run is confirmed first.
 - A phone restart clears the unfinished run and all settings except the source link. Statistics stay.
-- **Give mode** comes after v1: spend data slowly on a good cause. Keep the engine's `TrafficSource` interface suitable for it.
 - The licence is PolyForm Noncommercial 1.0.0: commercial use needs the user's permission. F-Droid will not accept it, so the user must decide on a free licence before publishing there. Do not change it without asking.
 - Then publish on F-Droid as open source. iOS is not planned.
 
@@ -52,11 +51,4 @@ The engine keeps the statistics, so they stay right while the app is closed. Loo
 - **F-Droid:** free licence, no proprietary libraries (Firebase, Play Services), buildable from source, and usually six months of public development.
 - **Cloudflare account:** it also runs the user's other services. Only touch the `datarecycle-source` Worker and the `datarecycle-filler` bucket.
 - **Cloudflare terms:** R2 downloads are free, but the terms ban "undue burden" and allow suspension. Keep the source replaceable.
-
-For Give mode:
-
-- A volunteer relay carries very roughly 1-2 GB a day, so it cannot use up large targets quickly.
-- `com.netzarchitekten:IPtProxy` runs a Snowflake proxy. An app can include only one gomobile library, and only one `SnowflakeProxy` instance.
-- M-Lab speed tests: at most 4 automated tests a day at random times, with informed consent, because the user's IP address is published. Offering incentives is banned.
-- Google Play allows proxying only as an app's main purpose.
 - Never use charities, research archives or public speed-test servers as filler. It costs them bandwidth.
